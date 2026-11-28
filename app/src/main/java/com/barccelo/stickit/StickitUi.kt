@@ -952,6 +952,7 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
                 }) { Text("Cancelar") }
             }
         )
+    }
 }
 
 @Composable
