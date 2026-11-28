@@ -119,7 +119,8 @@ object GifConverter {
         try {
             val bytes = backup.readBytes()
             require(bytes.size <= 20_000_000) { "El GIF original es demasiado grande" }
-            GifImportNormalizer.normalize(bytes, temporary, ::squarePixels)
+            // Restoring must not invent new timing or shorten the animation.
+            temporary.writeBytes(bytes)
             validate(temporary)
             try {
                 java.nio.file.Files.move(

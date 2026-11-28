@@ -176,3 +176,7 @@ La ruta de los GIF internos de WhatsApp utiliza vídeos MP4/H.264 con un indicad
 ### MP4 de GIFs originales
 
 La conversión H.264 también acepta stickers importados directamente desde GIF (por ejemplo, una grabación de pantalla convertida a GIF) cuando Stickit conserva su archivo `.source.gif`. Se usan las duraciones originales de cada fotograma, en vez del GIF derivado que en versiones anteriores podía haber quedado recortado. El selector ofrece la acción MP4 tanto para WebP como para GIF originales.
+
+### GIF importados sin recomprimir
+
+Para un GIF animado que llega de la galería o de otra aplicación, Stickit **conserva el archivo GIF completo byte a byte** y guarda su copia `.source.gif`. Se elimina la pasada de normalización de GIF que anteriormente lo recortaba o cambiaba la reproducción. «Restaurar GIF original» recupera esa copia sin alterar la temporización. Esto no fuerza a WhatsApp a tratar GIFs externos como internos, pero sí impide que Stickit introduzca lentitud o recortes adicionales en el archivo original.

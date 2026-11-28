@@ -392,7 +392,7 @@ class MainActivity : ComponentActivity() {
                         canReprocess = isWebpSource || isGifSource,
                         reprocessLabel = if (isWebpSource)
                             "Corregir animación WebP original"
-                            else "Reprocesar GIF para WhatsApp",
+                            else "Restaurar GIF original",
                         canUndo = StickerArtworkEditor.canUndo(gifFile),
                         playbackInfo = gifPlaybackInfo,
                         onSendVideo = if (isWebpSource || isGifSource) ({
@@ -425,7 +425,7 @@ class MainActivity : ComponentActivity() {
                                     "GIF reconstruido con la duración original."
                                 } else {
                                     GifConverter.reprocessStoredGif(gifFile)
-                                    "GIF reprocesado. Puedes copiarlo nuevamente."
+                                    "GIF original restaurado sin recodificar."
                                 }
                             }
                         },
