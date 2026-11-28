@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_QUICK_IMPORT = "com.barccelo.stickit.QUICK_IMPORT"
         const val ACTION_QUICK_PASTE = "com.barccelo.stickit.QUICK_PASTE"
         const val ACTION_QUICK_FILES = "com.barccelo.stickit.QUICK_FILES"
-        const val ACTION_ADD_NATIVE_STICKER = "com.barccelo.stickit.ADD_NATIVE_STICKER"
+        const val ACTION_SHARE_VIDEO_STICKER = "com.barccelo.stickit.SHARE_VIDEO_STICKER"
         const val EXTRA_STICKER_ID = "com.barccelo.stickit.STICKER_ID"
     }
     private lateinit var store: StickerStore
@@ -395,6 +395,10 @@ class MainActivity : ComponentActivity() {
                             else "Reprocesar GIF para WhatsApp",
                         canUndo = StickerArtworkEditor.canUndo(gifFile),
                         playbackInfo = gifPlaybackInfo,
+                        onSendVideo = if (isWebpSource) ({
+                            editing = null
+                            shareVideoSticker(current.id)
+                        }) else null,
                         onSendGif = {
                             editing = null
                             try {
@@ -473,8 +477,8 @@ class MainActivity : ComponentActivity() {
                 mediaPicker.launch(arrayOf("image/*", "video/*"))
             }
             ACTION_QUICK_PASTE -> requestClipboardPaste()
-            ACTION_ADD_NATIVE_STICKER -> window.decorView.post {
-                addNativeSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
+            ACTION_SHARE_VIDEO_STICKER -> window.decorView.post {
+                shareVideoSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
             }
         }
     }
@@ -484,7 +488,7 @@ class MainActivity : ComponentActivity() {
      * The overlay never decodes WebP on the UI thread, and WhatsApp is started
      * by an Activity rather than by a background accessibility service.
      */
-    private fun addNativeSticker(id: Long) {
+    private fun shareVideoSticker(id: Long) {
         if (busy) {
             notify("Hay una operación en curso.")
             return
@@ -494,22 +498,20 @@ class MainActivity : ComponentActivity() {
             notify("No se encontró el sticker seleccionado.")
             return
         }
-        var prepared: PreparedNativePack? = null
-        runTask(title = "Preparando stickers animados para WhatsApp",
-            onSuccess = {
-                prepared?.let { pack ->
-                    try {
-                        startActivity(WhatsAppNativePacks.addIntent(this, pack))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        notify("WhatsApp no está disponible para añadir el paquete.")
-                    } catch (e: Exception) {
-                        notify("WhatsApp no pudo abrir el paquete: ${e.message}")
-                    }
+        var video: File? = null
+        runTask(title = "Preparando vídeo para WhatsApp", onSuccess = {
+            video?.let { output ->
+                try {
+                    ClipboardBridge.shareVideo(this, output)
+                    store.markUsed(sticker)
+                    refresh()
+                } catch (e: Exception) {
+                    notify("No se pudo abrir el envío: ${e.message}")
                 }
-            }) {
-            prepared = WhatsAppNativePacks.prepareQuick(this, store, sticker)
-            "Paquete de ${prepared?.count ?: 0} animados listo. " +
-                "Confirma su incorporación en WhatsApp."
+            }
+        }) {
+            video = WhatsAppVideoExport.prepare(this, store.stickerFile(sticker))
+            "MP4 completo preparado. En WhatsApp, activa GIF si aparece esa opción."
         }
     }
 
@@ -548,8 +550,8 @@ class MainActivity : ComponentActivity() {
                 mediaPicker.launch(arrayOf("image/*", "video/*"))
             }
             ACTION_QUICK_PASTE -> window.decorView.post { requestClipboardPaste() }
-            ACTION_ADD_NATIVE_STICKER -> window.decorView.post {
-                addNativeSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
+            ACTION_SHARE_VIDEO_STICKER -> window.decorView.post {
+                shareVideoSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
             }
             else -> processShareIntent(intent)
         }

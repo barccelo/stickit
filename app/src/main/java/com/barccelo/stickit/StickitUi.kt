@@ -947,6 +947,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
     onDelete: () -> Unit,
     playbackInfo: String? = null,
+    onSendVideo: (() -> Unit)? = null,
     onSendGif: (() -> Unit)? = null
 ) {
     var name by remember(sticker.id) { mutableStateOf(sticker.name) }
@@ -976,6 +977,18 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                         "Ej.: 😂, 😡, ❤️", emojiDraft)
                     PackSelector(value = pack, packages = packages,
                         onChange = { pack = it })
+                    if (onSendVideo != null) {
+                        OutlinedButton(onClick = onSendVideo,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Outlined.Send, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Enviar animación como vídeo MP4")
+                        }
+                        Text("WhatsApp usa MP4 para sus GIF internos. " +
+                            "Si aparece la opción GIF, selecciónala antes de enviar. " +
+                            "El vídeo conserva la duración, pero no la transparencia.",
+                            color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
                     if (onSendGif != null) {
                         OutlinedButton(onClick = onSendGif,
                             modifier = Modifier.fillMaxWidth()) {

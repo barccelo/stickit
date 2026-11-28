@@ -280,6 +280,7 @@ class StickerStore(private val appContext: Context) :
             val base = File(sticker.fileName).nameWithoutExtension
             File(folder, "${base}.source.gif").delete()
             File(folder, "${base}.source.webp").delete()
+            File(folder, "${base}.whatsapp.mp4").delete()
             File(folder, "${base}.unedited.gif").delete()
         }
     }
@@ -312,6 +313,7 @@ class StickerStore(private val appContext: Context) :
         val base = File(sticker.fileName).nameWithoutExtension
         File(folder, "${base}.source.gif").delete()
         File(folder, "${base}.source.webp").delete()
+        File(folder, "${base}.whatsapp.mp4").delete()
         File(folder, "${base}.unedited.gif").delete()
     }
 
@@ -330,6 +332,27 @@ object ClipboardBridge {
      * WhatsApp still requires the user to confirm sending; it is not a
      * background/automatic message and may classify the media as a GIF.
      */
+    /**
+     * Share an actual MP4 instead of a GIF. Android cannot set WhatsApp's
+     * private gifPlayback message flag, so preview may require selecting GIF.
+     */
+    fun shareVideo(context: Context, file: File) {
+        require(file.isFile && file.extension.equals("mp4", ignoreCase = true))
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, "Stickit MP4", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Enviar animación con…").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
     fun shareGif(context: Context, file: File) {
         require(file.isFile && file.extension.equals("gif", ignoreCase = true))
         val uri = FileProvider.getUriForFile(

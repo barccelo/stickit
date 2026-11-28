@@ -513,10 +513,14 @@ class StickerFloatingPicker(
      */
     private fun showStickerActions(anchor: View, sticker: Sticker) {
         val menu = android.widget.PopupMenu(context, anchor)
-        menu.menu.add(0, 2, 0, "Compartir GIF (otra vía)")
-        menu.menu.add(0, 3, 1, "Copiar GIF")
+        if (WhatsAppVideoExport.originalWebpFor(store.stickerFile(sticker)).isFile) {
+            menu.menu.add(0, 1, 0, "Enviar animación como vídeo MP4")
+        }
+        menu.menu.add(0, 2, 1, "Compartir GIF")
+        menu.menu.add(0, 3, 2, "Copiar GIF")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                1 -> { shareVideoAndClose(sticker); true }
                 2 -> {
                     shareAndClose(sticker)
                     true
@@ -531,10 +535,10 @@ class StickerFloatingPicker(
         menu.show()
     }
 
-    private fun addNativeAndClose(sticker: Sticker) {
+    private fun shareVideoAndClose(sticker: Sticker) {
         try {
             val intent = Intent(context, MainActivity::class.java).apply {
-                action = MainActivity.ACTION_ADD_NATIVE_STICKER
+                action = MainActivity.ACTION_SHARE_VIDEO_STICKER
                 putExtra(MainActivity.EXTRA_STICKER_ID, sticker.id)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
