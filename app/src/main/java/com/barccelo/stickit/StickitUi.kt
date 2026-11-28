@@ -817,16 +817,21 @@ private fun PackSelector(
     allowEmpty: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val choices = remember(packages, value) {
-        packages.filter { value.isBlank() || it.contains(value.trim(), ignoreCase = true) }
-            .let { if (it.isEmpty()) packages else it }
-    }
+    var filtering by remember { mutableStateOf(false) }
+    val choices = if (filtering && value.isNotBlank())
+        packages.filter { it.contains(value.trim(), ignoreCase = true) }
+    else packages
     ExposedDropdownMenuBox(
-        expanded = expanded, onExpandedChange = { expanded = it }
+        expanded = expanded, onExpandedChange = {
+            if (!expanded && it) filtering = false
+            expanded = it
+        }
     ) {
         OutlinedTextField(
             value = value,
-            onValueChange = { onChange(it.take(120)); expanded = true },
+            onValueChange = {
+                onChange(it.take(120)); filtering = true; expanded = true
+            },
             modifier = Modifier.fillMaxWidth().menuAnchor(),
             singleLine = true,
             label = { Text(label) },
@@ -838,15 +843,15 @@ private fun PackSelector(
         ) {
             if (allowEmpty) {
                 DropdownMenuItem(text = { Text("No cambiar de paquete") },
-                    onClick = { onChange(""); expanded = false })
+                    onClick = { onChange(""); filtering = false; expanded = false })
             }
             choices.distinctBy { it.lowercase() }.forEach { name ->
                 DropdownMenuItem(text = { Text(name) },
-                    onClick = { onChange(name); expanded = false })
+                    onClick = { onChange(name); filtering = false; expanded = false })
             }
             if (value.isNotBlank() && packages.none { it.equals(value.trim(), true) }) {
                 DropdownMenuItem(text = { Text("Crear «${value.trim()}»") },
-                    onClick = { onChange(value.trim()); expanded = false })
+                    onClick = { onChange(value.trim()); filtering = false; expanded = false })
             }
         }
     }
