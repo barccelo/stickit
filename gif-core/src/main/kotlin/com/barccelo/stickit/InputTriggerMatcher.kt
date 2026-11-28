@@ -30,7 +30,27 @@ object InputTriggerMatcher {
      * after other words. Short 1–2 character names/tags are exact-only.
      */
     fun trailingCandidates(text: String): List<String> {
-        if (text.isEmpty() || !text.last().isLetterOrDigit()) return emptyList()
+        if (text.isEmpty()) return emptyList()
+        // A symbol alone can be an exact tag: ?, !, -, quotes, or a sequence.
+        if (!text.last().isLetterOrDigit()) {
+            val signs = text.takeLast(32).takeLastWhile { ch ->
+                when (Character.getType(ch)) {
+                    Character.CONNECTOR_PUNCTUATION.toInt(),
+                    Character.DASH_PUNCTUATION.toInt(),
+                    Character.START_PUNCTUATION.toInt(),
+                    Character.END_PUNCTUATION.toInt(),
+                    Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+                    Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+                    Character.OTHER_PUNCTUATION.toInt(),
+                    Character.MATH_SYMBOL.toInt(),
+                    Character.CURRENCY_SYMBOL.toInt(),
+                    Character.MODIFIER_SYMBOL.toInt() -> true
+                    else -> false
+                }
+            }.takeLast(10)
+            return (signs.length downTo 1).map { signs.takeLast(it) }
+                .filter { it.isNotEmpty() }
+        }
         val tail = text.takeLast(100)
             .takeLastWhile { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
             .trim()
@@ -45,6 +65,7 @@ object InputTriggerMatcher {
         val query = candidate.trim()
         if (query.isEmpty()) return false
         val normalized = label.trim()
+        if (normalized.equals(query, ignoreCase = true)) return true
         // A two-letter label such as "Eu" should match only "Eu", never
         // every label starting with E or containing "eu".
         if (query.length < 3) return normalized.equals(query, ignoreCase = true)

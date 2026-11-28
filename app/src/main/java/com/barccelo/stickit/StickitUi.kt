@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.emoji2.emojipicker.EmojiPickerView
 import java.io.File
 
 private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
@@ -311,7 +312,7 @@ fun StickitHome(
                             filters.forEach { filter ->
                                 FilterChip(selected = activeFilter == filter,
                                     onClick = { activeFilter = filter; selected.clear() },
-                                    label = { Text(filter, fontSize = 12.sp) },
+                                    label = { Text(filter.removePrefix("Paquete: "), fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = Light, selectedLabelColor = Indigo),
                                     border = FilterChipDefaults.filterChipBorder(
@@ -395,7 +396,7 @@ fun StickitHome(
                                 val marked = sticker.id in selected
                                 StickerTile(sticker, fileOf(sticker), marked, selected.isNotEmpty(),
                                     onClick = {
-                                        if (selected.isEmpty()) onCopy(sticker)
+                                        if (selected.isEmpty()) onEdit(sticker)
                                         else if (marked) selected.remove(sticker.id)
                                         else selected.add(sticker.id)
                                     },
@@ -741,8 +742,9 @@ fun StickitHome(
                     OutlinedTextField(value = tags, onValueChange = { tags = it },
                         label = { Text("Añadir etiquetas") },
                         placeholder = { Text("feliz, sorpresa, amigo") })
-                    OutlinedTextField(value = pack, onValueChange = { pack = it },
-                        label = { Text("Mover a paquete (opcional)") })
+                    PackSelector(value = pack, packages = packs,
+                        onChange = { pack = it },
+                        label = "Mover a paquete (opcional)", allowEmpty = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = applyFavorite, onCheckedChange = { applyFavorite = it })
                         Text("Cambiar favoritos", fontSize = 13.sp)
@@ -801,6 +803,55 @@ private fun mergeCapsules(saved: String, draft: String): String =
         .filter { it.isNotBlank() }.distinctBy { it.lowercase() }
         .joinToString(", ")
 
+/**
+ * Consistent editable list of saved packages across import, item editor and
+ * batch actions. New names remain possible; batch mode may leave it unset.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PackSelector(
+    value: String,
+    packages: List<String>,
+    onChange: (String) -> Unit,
+    label: String = "Paquete",
+    allowEmpty: Boolean = false
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val choices = remember(packages, value) {
+        packages.filter { value.isBlank() || it.contains(value.trim(), ignoreCase = true) }
+            .let { if (it.isEmpty()) packages else it }
+    }
+    ExposedDropdownMenuBox(
+        expanded = expanded, onExpandedChange = { expanded = it }
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onChange(it.take(120)); expanded = true },
+            modifier = Modifier.fillMaxWidth().menuAnchor(),
+            singleLine = true,
+            label = { Text(label) },
+            placeholder = { Text(if (allowEmpty) "No cambiar" else "Elegir o escribir nuevo") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
+        )
+        ExposedDropdownMenu(
+            expanded = expanded, onDismissRequest = { expanded = false }
+        ) {
+            if (allowEmpty) {
+                DropdownMenuItem(text = { Text("No cambiar de paquete") },
+                    onClick = { onChange(""); expanded = false })
+            }
+            choices.distinctBy { it.lowercase() }.forEach { name ->
+                DropdownMenuItem(text = { Text(name) },
+                    onClick = { onChange(name); expanded = false })
+            }
+            if (value.isNotBlank() && packages.none { it.equals(value.trim(), true) }) {
+                DropdownMenuItem(text = { Text("Crear «${value.trim()}»") },
+                    onClick = { onChange(value.trim()); expanded = false })
+            }
+        }
+    }
+}
+
 @Composable
 fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
     placeholder: String, draftState: MutableState<String>) {
@@ -856,54 +907,46 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
     }
     if (emojiPickerOpen) {
         val selections = remember { mutableStateListOf<String>() }
-        val emojiGroups = listOf(
-            "Caras" to "😀 😃 😄 😁 😆 😅 😂 🤣 🙂 🙃 😉 😊 😍 🥰 😘 😋 😜 🤔 🤨 😐 🙄 😴 😢 😭 😡 🤯".split(" "),
-            "Gestos" to "👍 👎 👏 🙌 🫶 🙏 🤝 👌 ✌️ 🤞 🤟 🤘 💪 👀 👋 🤦 🤷".split(" "),
-            "Amor y símbolos" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ ⭐ 💥 💬 🎉 ✅ ❌ ❓".split(" "),
-            "Personas y objetos" to "👨 👩 👶 😎 🥳 🤡 👑 🐱 🐶 🐻 🐸 🍕 ☕ 🎁 🎂 🚀 🏆 ⚽ 🎮".split(" ")
-        )
-        AlertDialog(onDismissRequest = { emojiPickerOpen = false },
+        AlertDialog(
+            onDismissRequest = { emojiPickerOpen = false },
             title = { Text("Seleccionar emojis") },
             text = {
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Selecciona uno o varios emojis para asociarlos al sticker.",
-                        fontSize = 12.sp, color = Secondary)
-                    emojiGroups.forEach { (heading, emojis) ->
-                        Text(heading, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            emojis.forEach { emoji ->
-                                val selected = emoji in selections
-                                Surface(
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.size(42.dp).clickable {
-                                        if (selected) selections.remove(emoji)
-                                        else selections.add(emoji)
-                                    },
-                                    border = BorderStroke(1.dp, if (selected) Indigo else Stroke)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(emoji, fontSize = 23.sp)
-                                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Explora todas las categorías y variantes. Puedes elegir varios emojis.",
+                        fontSize = 12.sp, color = Secondary
+                    )
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(350.dp),
+                        factory = { context ->
+                            EmojiPickerView(context).apply {
+                                emojiGridColumns = 8
+                                setOnEmojiPickedListener { picked ->
+                                    if (picked.emoji !in selections) selections.add(picked.emoji)
                                 }
                             }
                         }
+                    )
+                    if (selections.isNotEmpty()) {
+                        Text("Seleccionados: " + selections.joinToString(" "),
+                            fontSize = 14.sp, color = Ink, maxLines = 2)
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     onChange(mergeCapsules(tokens, selections.joinToString(",")))
+                    selections.clear()
                     emojiPickerOpen = false
                 }, enabled = selections.isNotEmpty()) { Text("Añadir ${selections.size}") }
             },
             dismissButton = {
-                TextButton(onClick = { emojiPickerOpen = false }) { Text("Cancelar") }
-            })
-    }
+                TextButton(onClick = {
+                    selections.clear()
+                    emojiPickerOpen = false
+                }) { Text("Cancelar") }
+            }
+        )
 }
 
 @Composable
@@ -911,6 +954,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     reprocessLabel: String = "Reprocesar GIF para WhatsApp", canUndo: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String) -> Unit,
+    packages: List<String>,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
     onDelete: () -> Unit, onWebpProfile: ((Int) -> Unit)? = null,
     playbackInfo: String? = null,
@@ -943,8 +987,8 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                         "Ej.: bravo, meme, amarillo", tagDraft)
                     CapsuleEditor("Emojis asociados", emojis, { emojis = it },
                         "Ej.: 😂, 😡, ❤️", emojiDraft)
-                    OutlinedTextField(value = pack, onValueChange = { pack = it },
-                        singleLine = true, label = { Text("Paquete") })
+                    PackSelector(value = pack, packages = packages,
+                        onChange = { pack = it })
                     if (onSendGif != null) {
                         OutlinedButton(onClick = onSendGif,
                             modifier = Modifier.fillMaxWidth()) {
@@ -1048,6 +1092,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
 
 @Composable
 fun ImportStickersDialog(count: Int, suggestedName: String,
+    packages: List<String>,
     onDismiss: () -> Unit, onImport: (String, String, String, String, Boolean) -> Unit) {
     var name by remember { mutableStateOf(suggestedName) }
     var tags by remember { mutableStateOf("") }
@@ -1055,7 +1100,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
     val tagDraft = remember { mutableStateOf("") }
     val emojiDraft = remember { mutableStateOf("") }
     var pack by remember { mutableStateOf("General") }
-    var editAfterImport by remember(count) { mutableStateOf(count == 1) }
+    var editAfterImport by remember(count) { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Guardar sticker" else "Importar $count stickers") },
         text = {
@@ -1067,8 +1112,8 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
                     "Ej.: risa, reacción", tagDraft)
                 CapsuleEditor("Emojis", emojis, { emojis = it }, "Ej.: 😂, ❤️",
                     emojiDraft)
-                OutlinedTextField(pack, { pack = it },
-                    label = { Text("Paquete") }, singleLine = true)
+                PackSelector(value = pack, packages = packages,
+                    onChange = { pack = it })
                 if (count == 1) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = editAfterImport,

@@ -58,6 +58,30 @@ class InputTriggerMatcherTest {
         assertTrue(InputTriggerMatcher.trailingCandidates("hola ").isEmpty())
     }
 
+
+    @Test fun symbolOnlyTagsMatchAsExactSuffixes() {
+        assertEquals(listOf("?"), InputTriggerMatcher.trailingCandidates("hola?"))
+        assertEquals(listOf("?!", "!"), InputTriggerMatcher.trailingCandidates("¿bien?!"))
+        assertEquals(listOf("—"), InputTriggerMatcher.trailingCandidates("hola—"))
+        assertEquals(listOf("¡"), InputTriggerMatcher.trailingCandidates("¡"))
+        assertEquals(listOf("-"), InputTriggerMatcher.trailingCandidates("-"))
+        assertEquals(listOf("\""), InputTriggerMatcher.trailingCandidates("dijo\""))
+        assertTrue(InputTriggerMatcher.matchesLabel("?", "?"))
+        assertTrue(InputTriggerMatcher.matchesLabel("?!", "?!"))
+        assertTrue(InputTriggerMatcher.matchesLabel("—", "—"))
+        assertTrue(InputTriggerMatcher.matchesLabel("\"", "\""))
+        assertFalse(InputTriggerMatcher.matchesLabel("?", "??"))
+        assertFalse(InputTriggerMatcher.matchesLabel("!", "increíble"))
+        assertFalse(InputTriggerMatcher.matchesLabel("-", "cara-triste"))
+    }
+
+    @Test fun shortExactTagsDoNotTriggerOtherWordLabels() {
+        assertTrue(InputTriggerMatcher.matchesLabel("Eu", "Eu"))
+        assertTrue(InputTriggerMatcher.matchesLabel("e", "E"))
+        assertFalse(InputTriggerMatcher.matchesLabel("e", "elefante"))
+        assertTrue(InputTriggerMatcher.matchesLabel("bro", "bromista"))
+        assertEquals(emptyList<String>(), InputTriggerMatcher.trailingCandidates("hola "))
+    }
     @Test fun longerTagsMatchAnywhereOnlyAtWordBoundary() {
         assertTrue(InputTriggerMatcher.matchesLabel("cruzados", "manos y brazos cruzados"))
         assertFalse(InputTriggerMatcher.matchesLabel("ruzados", "brazos cruzados"))

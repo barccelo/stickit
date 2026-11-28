@@ -303,6 +303,7 @@ class MainActivity : ComponentActivity() {
                     val label = if (sources.size == 1) nameOf(sources.first()) else "Sticker"
                     ImportStickersDialog(
                         count = sources.size, suggestedName = label,
+                        packages = packNames,
                         onDismiss = { pendingImport = emptyList() },
                         onImport = { name, tags, pack, emojis, editAfterImport ->
                             pendingImport = emptyList()
@@ -439,6 +440,7 @@ class MainActivity : ComponentActivity() {
                         // dormant rather than exposing a failed pack action.
                         onAddNativeWhatsApp = null,
                         onDismiss = { editing = null },
+                        packages = packNames,
                         onSave = { name, tags, pack, emojis ->
                             store.update(current, name, tags, pack, emojis)
                             editing = null

@@ -15,8 +15,8 @@ android {
         // The app is built for Galaxy S25 Ultra (64-bit ARM). This avoids
         // bundling x86 and 32-bit WebP native libraries in the APK.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 21
-        versionName = "0.5.8"
+        versionCode = 22
+        versionName = "0.5.9"
     }
 
     buildFeatures { compose = true }
@@ -72,5 +72,6 @@ dependencies {
     implementation("com.github.bumptech.glide:gifdecoder:4.16.0")
     implementation("com.aureusapps.android:webp-android:1.1.2")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.emoji2:emoji2-emojipicker:1.6.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

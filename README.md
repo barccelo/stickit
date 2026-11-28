@@ -154,3 +154,12 @@ El usuario confirmó que el GIF de 2,4 s se reproduce con velocidad correcta en 
 - El codificador GIF tiene modo opcional de cuadros rectangulares: calcula el rectángulo que contiene píxeles visibles y guarda solo esa área mediante GIF89a y disposal-to-background, conservando el tamaño lógico y la duración de toda la imagen. El encoder habitual no cambia y permite comparar.
 - En **Editar sticker → Comparar modos** se encuentran los nuevos modos junto con las referencias anteriores. En **Ajustes → Animaciones para WhatsApp → Optimizar GIFs existentes** se pueden reconstruir todos los GIF basados en archivos `.source.webp` con un solo toque y barra de progreso. El WebP original y la base de datos no se alteran; cada GIF se sustituye atómicamente.
 - Los tests comprueban que la codificación de rectángulos reduce bytes sin cambiar los delays, mantiene imágenes decodificables y soporta fotogramas transparentes. **El comportamiento en WhatsApp se debe comprobar en el dispositivo**; no hay garantía de que WhatsApp interprete animaciones de mayor duración de la misma forma que la corta.
+
+## Stickit 0.5.9 — Edición, etiquetas breves, emojis y paquetes
+
+- En la biblioteca, tocar la tarjeta abre el editor del sticker; una pulsación larga sigue permitiendo selección múltiple. En el selector flotante sobre WhatsApp se mantiene el toque para copiar.
+- El detector de sugerencias acepta etiquetas de una o dos letras y signos de puntuación o símbolos (`?`, `!`, `-`, comillas y combinaciones). Las etiquetas cortas solo coinciden de forma exacta, nunca por un prefijo que produzca sugerencias irrelevantes.
+- El selector de emojis utiliza AndroidX EmojiPickerView, con categorías completas, variantes y recientes; permite seleccionar varios emojis antes de guardarlos.
+- Las cápsulas de paquetes presentan solo «General» y demás nombres, sin mostrar el prefijo «Paquete:».
+- «Editar y recortar al guardar» está desactivado por defecto.
+- La asignación de paquetes al importar, al editar individualmente y por lotes ofrece la lista de paquetes existentes; permite seguir escribiendo un paquete nuevo. En acciones por lotes, dejarlo vacío mantiene el paquete actual.
