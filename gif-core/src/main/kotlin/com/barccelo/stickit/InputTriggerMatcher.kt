@@ -5,6 +5,23 @@ package com.barccelo.stickit
  * The caller should invoke this only for explicitly allowed chat applications.
  */
 object InputTriggerMatcher {
+    /**
+     * The accessibility API reports the entire editable message, not just the
+     * insertion point. Never match a punctuation trigger while the user edits
+     * inside a complete ¿question? or moves a selection into older text.
+     *
+     * A valid trigger requires a collapsed caret immediately AFTER the
+     * message's final character. If Android does not expose a cursor index
+     * (-1), do not guess: silently omit suggestions for that event.
+     */
+    fun suffixAtCursor(
+        text: String, selectionStart: Int, selectionEnd: Int
+    ): String? = text.takeIf {
+        selectionStart >= 0 &&
+            selectionStart == selectionEnd &&
+            selectionEnd == text.length
+    }
+
     fun shortcut(text: String, shortcuts: Collection<String>): String? {
         if (text.isEmpty()) return null
         return shortcuts.asSequence()

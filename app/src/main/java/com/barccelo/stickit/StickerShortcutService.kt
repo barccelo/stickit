@@ -128,16 +128,36 @@ class StickerShortcutService : AccessibilityService() {
             }
             return
         }
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+        val textChanged = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        val caretMoved =
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        if ((!textChanged && !caretMoved) ||
             !ShortcutSettings.isAllowedApp(event.packageName)) return
 
-        // Strictly read editable, non-password nodes only. Some WhatsApp
-        // versions do not expose editor text: in that case, do nothing.
+        // Cursor movement must invalidate previous suggestions immediately,
+        // even when the message content itself did not change.
+        if (caretMoved) {
+            picker.hideSuggestions()
+            return
+        }
+
+        // Accessibility exposes the WHOLE message. Only use the suffix
+        // when the caret is collapsed after the final character. In
+        // "¿texto?" a cursor just after the initial ¿ must not trigger
+        // the closing-question-mark label.
         if (event.isPassword) return
         val source = event.source ?: return
         if (!source.isEditable || source.isPassword) return
         val text = source.text?.toString() ?: return
-        val suffix = text.takeLast(48)
+        val beforeCaret = InputTriggerMatcher.suffixAtCursor(
+            text, source.textSelectionStart, source.textSelectionEnd
+        )
+        if (beforeCaret == null) {
+            picker.hideSuggestions()
+            shortcutArmed = true
+            return
+        }
+        val suffix = beforeCaret.takeLast(48)
 
         val trigger = InputTriggerMatcher.shortcut(suffix, ShortcutSettings.phrases(this))
         if (trigger != null) {

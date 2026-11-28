@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputTriggerMatcherTest {
+    @Test fun cursorMustBeAfterClosingPunctuation() {
+        val message = "¿Cómo estás?"
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, 1, 1))
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, 6, 6))
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, 0, 0))
+        assertEquals(message, InputTriggerMatcher.suffixAtCursor(
+            message, message.length, message.length
+        ))
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, 1, message.length))
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, -1, -1))
+        assertNull(InputTriggerMatcher.suffixAtCursor(message, message.length + 1,
+            message.length + 1))
+        assertEquals("Hola?", InputTriggerMatcher.suffixAtCursor("Hola?", 5, 5))
+        assertNull(InputTriggerMatcher.suffixAtCursor("Hola? texto", 5, 5))
+    }
+
+    @Test fun cursorMustBeAfterFinalShortcutOrEmoji() {
+        assertEquals("STK", InputTriggerMatcher.suffixAtCursor("STK", 3, 3))
+        assertNull(InputTriggerMatcher.suffixAtCursor("STK?", 3, 3))
+        assertEquals("Hola 😂", InputTriggerMatcher.suffixAtCursor("Hola 😂", 7, 7))
+        assertNull(InputTriggerMatcher.suffixAtCursor("Hola 😂!", 7, 7))
+    }
+
     @Test fun matchesMultipleShortcutsIgnoringCase() {
         val configured = listOf("STK", "/stickers", "peg")
         assertEquals("STK", InputTriggerMatcher.shortcut("Hola, stk", configured))
