@@ -80,9 +80,10 @@ object GifConverter {
                     output.toByteArray()
                 }
                 if (GifFrameTiming.delaysCentiseconds(original).isNotEmpty()) {
-                    GifImportNormalizer.normalize(original, destination, ::squarePixels)
-                    // Keep the untouched GIF available if a future conversion
-                    // algorithm is improved. It never replaces the export.
+                    // Original GIF files already carry their own full frame
+                    // timing. Re-encoding them used to clip at 2.4 s and could
+                    // destroy a working timeline. Preserve the bytes exactly.
+                    destination.writeBytes(original)
                     File(folder, "${destination.nameWithoutExtension}.source.gif").writeBytes(original)
                 } else {
                     // Some providers label a PNG image as .gif. Detect content,
