@@ -529,9 +529,9 @@ fun StickitHome(
                             }
                         }
                         item {
-                            SettingsPanel("Envío directo desde teclado",
-                                "Usa el WebP animado original, sin convertirlo a GIF ni crear paquetes") {
-                                Text("La ventana flotante y Gboard no tienen acceso al envío de imágenes del teclado activo. Activa el teclado opcional Stickit para utilizar la misma vía que los teclados de GIFs. Cuando esté activo, también funcionará desde el selector flotante.",
+                            SettingsPanel("Envío de stickers animados",
+                                "Mantén Gboard y prueba enviar el WebP original sin paquetes") {
+                                Text("Desde el selector flotante, Stickit intenta enviar el WebP original directamente a WhatsApp si el sticker cumple sus límites. WhatsApp puede pedir elegir la conversación. Si esa vía no está disponible, se mantiene la copia GIF. El teclado Stickit sigue como opción adicional, no es obligatorio.",
                                     color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
                                 OutlinedButton(onClick = onEnableStickerKeyboard,
                                     modifier = Modifier.fillMaxWidth(),
@@ -539,7 +539,7 @@ fun StickitHome(
                                     Icon(Icons.Outlined.Settings, null,
                                         modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("1. Habilitar teclado Stickit en Android")
+                                    Text("Opcional: habilitar teclado Stickit")
                                 }
                                 Button(onClick = onChooseStickerKeyboard,
                                     modifier = Modifier.fillMaxWidth(),
@@ -547,9 +547,9 @@ fun StickitHome(
                                     Icon(Icons.Outlined.Keyboard, null,
                                         modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("2. Seleccionar teclado Stickit")
+                                    Text("Opcional: usar teclado Stickit")
                                 }
-                                Text("En WhatsApp, toca un sticker del teclado Stickit para enviarlo directamente. Usa «Teclado» para regresar a Gboard. Es una prueba de compatibilidad: depende de que WhatsApp acepte el formato de sticker animado.",
+                                Text("El teclado Stickit utiliza commitContent, que solo admite el teclado activo. La entrega sin reemplazar Gboard utiliza otra acción de WhatsApp y puede abrir su selector de conversaciones; su compatibilidad depende de la versión instalada.",
                                     color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                             }
                         }

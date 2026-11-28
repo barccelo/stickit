@@ -513,10 +513,31 @@ class StickerFloatingPicker(
      */
     private fun showStickerActions(anchor: View, sticker: Sticker) {
         val menu = android.widget.PopupMenu(context, anchor)
+        val source = store.stickerFile(sticker)
+        if (WhatsAppSingleStickerDispatchActivity.canSendOriginal(source)) {
+            menu.menu.add(0, 4, 0, "Enviar WebP original a WhatsApp")
+        }
         menu.menu.add(0, 2, 1, "Compartir GIF")
         menu.menu.add(0, 3, 2, "Copiar GIF")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                4 -> {
+                    val pkg = StickerShortcutService.active()?.currentChatPackage()
+                        ?: "com.whatsapp"
+                    val started = WhatsAppSingleStickerDispatchActivity.launch(
+                        context, sticker, pkg
+                    )
+                    if (started) {
+                        hidePicker()
+                        hideSuggestions()
+                        Toast.makeText(context,
+                            "Abriendo WhatsApp con el WebP original",
+                            Toast.LENGTH_SHORT).show()
+                    } else {
+                        copyAndClose(sticker)
+                    }
+                    true
+                }
                 2 -> {
                     shareAndClose(sticker)
                     true
@@ -546,24 +567,41 @@ class StickerFloatingPicker(
     private fun copyAndClose(sticker: Sticker, removeEmoji: (() -> Boolean)? = null) {
         try {
             val file = store.stickerFile(sticker)
-            // A genuine selected IME may send the original animated WebP
-            // directly to WhatsApp through commitContent. Gboard does not
-            // expose its InputConnection to this floating service.
-            val sentDirectly = StickitKeyboardService.sendFromFloatingPicker(sticker)
-            if (!sentDirectly) ClipboardBridge.copyGif(context, file)
-            // Deleting a trigger requires a guarded accessibility action.
-            // Do it only for an emoji suggestion, never for ordinary search.
+            // Delete an emoji trigger BEFORE moving focus or opening WhatsApp.
             val cleared = removeEmoji?.invoke() ?: true
-            store.markUsed(sticker)
+
+            // When Stickit is the active IME, this is the proven one-step
+            // commitContent path that preserves animated WebP timing.
+            val sentFromIme = StickitKeyboardService.sendFromFloatingPicker(sticker)
+
+            // With Gboard we cannot access its InputConnection. WhatsApp
+            // exposes a separate single-sticker intent in some versions:
+            // deliver the original 512x512 animated WebP directly, without
+            // a sticker pack. WhatsApp may show its contact picker.
+            val chatPackage = StickerShortcutService.active()
+                ?.currentChatPackage()
+            val openedWhatsApp = !sentFromIme && chatPackage != null &&
+                WhatsAppSingleStickerDispatchActivity.launch(
+                    context, sticker, chatPackage
+                )
+
+            if (!sentFromIme && !openedWhatsApp) {
+                // Original path retained for missing/unsupported WebP sources.
+                ClipboardBridge.copyGif(context, file)
+                store.markUsed(sticker)
+            }
             hidePicker()
             hideSuggestions()
-            Toast.makeText(context, if (sentDirectly)
-                "Sticker enviado directamente desde el teclado Stickit"
-                else if (cleared) "Sticker copiado · pégalo en WhatsApp"
-                else "Sticker copiado; borra el emoji manualmente",
-                Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, when {
+                sentFromIme ->
+                    "Sticker enviado desde el teclado Stickit"
+                openedWhatsApp ->
+                    "Abriendo WhatsApp con el WebP original"
+                cleared -> "GIF copiado · pégalo en WhatsApp"
+                else -> "GIF copiado; borra el emoji manualmente"
+            }, Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(context, "No se pudo copiar: ${e.message}",
+            Toast.makeText(context, "No se pudo enviar: ${e.message}",
                 Toast.LENGTH_SHORT).show()
         }
     }

@@ -39,6 +39,21 @@ class StickerShortcutService : AccessibilityService() {
     private lateinit var picker: StickerFloatingPicker
     private lateinit var store: StickerStore
     private var shortcutArmed = true
+    private var lastChatPackage: String? = null
+    private var lastChatObservedAt = 0L
+
+    /**
+     * The overlay may own accessibility focus after the picker opens.
+     * Remember only the package of the last allowed chat (never its text).
+     */
+    fun currentChatPackage(): String? {
+        val direct = rootInActiveWindow?.packageName?.toString()
+            ?.takeIf { ShortcutSettings.isAllowedApp(it) }
+        if (direct != null) return direct
+        val age = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
+        return lastChatPackage?.takeIf { age in 0..60_000L }
+    }
+
     private var catalogCache: List<Sticker> = emptyList()
     private var reloadAfter = 0L
 
@@ -116,6 +131,7 @@ class StickerShortcutService : AccessibilityService() {
                     "com.android.launcher3", "com.google.android.apps.nexuslauncher")) {
                 picker.dismiss()
                 OverlayService.dismissOpenPicker()
+                lastChatPackage = null
                 shortcutArmed = true
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val top = rootInActiveWindow?.packageName
@@ -124,6 +140,11 @@ class StickerShortcutService : AccessibilityService() {
                     target != "com.google.android.inputmethod.latin") {
                     picker.hideSuggestions()
                     shortcutArmed = true
+                    // Do not reuse a stale chat when switching to another app.
+                    if (target != packageName &&
+                        target != "com.google.android.inputmethod.latin") {
+                        lastChatPackage = null
+                    }
                 }
             }
             return
@@ -134,10 +155,20 @@ class StickerShortcutService : AccessibilityService() {
         if ((!textChanged && !caretMoved) ||
             !ShortcutSettings.isAllowedApp(event.packageName)) return
 
-        // Cursor movement must invalidate previous suggestions immediately,
-        // even when the message content itself did not change.
+        lastChatPackage = event.packageName.toString()
+        lastChatObservedAt = android.os.SystemClock.elapsedRealtime()
+
+        // Selection notifications also follow normal typing. Hide only when
+        // the caret genuinely moves INSIDE the message (or text is selected),
+        // not when Android reports the new end-of-text cursor after typing.
         if (caretMoved) {
-            picker.hideSuggestions()
+            val source = event.source
+            val contents = source?.text?.toString().orEmpty()
+            if (source == null || InputTriggerMatcher.suffixAtCursor(
+                    contents, source.textSelectionStart,
+                    source.textSelectionEnd) == null) {
+                picker.hideSuggestions()
+            }
             return
         }
 
