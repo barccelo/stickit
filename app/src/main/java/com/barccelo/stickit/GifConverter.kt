@@ -226,23 +226,20 @@ object GifConverter {
             retriever.setDataSource(context, uri)
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 1500L
-            val usable = min(duration, 2400L).coerceAtLeast(100L)
-            val knownFrames = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT
-            )?.toLongOrNull()
-            // Use the source frame rate when Android reports a reliable frame
-            // count; otherwise sample at 25 FPS. Unlike the previous 6.25 FPS
-            // export, this preserves motion and total animation duration.
-            val sourceFps = knownFrames?.takeIf { it > 0L && duration > 0L }
-                ?.let { it * 1000.0 / duration }
-            val timeline = GifTimeline.samples(usable, sourceFps)
+            // A previous 2.4-s cap clipped imported videos even when the
+            // source continued. Never silently truncate a long animation.
+            require(duration in 100L..WebPFrameTiming.MAX_DURATION_MS.toLong()) {
+                "El vídeo debe durar entre 0,1 y 30 segundos. No se recortará."
+            }
+            val timeline = GifFrameTiming.samples(duration.toInt(), frameCap = 750)
             FileOutputStream(destination).use { output ->
                 val gif = GifWriter(output)
                 var wrote = 0
                 var lastPixels: IntArray? = null
                 for (sample in timeline) {
                     val bitmap = retriever.getFrameAtTime(
-                        sample.presentationTimeUs, MediaMetadataRetriever.OPTION_CLOSEST
+                        sample.timeMs.toLong() * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST
                     )
                     val pixels = if (bitmap == null) lastPixels else try {
                         squarePixels(bitmap)
