@@ -43,7 +43,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_QUICK_IMPORT = "com.barccelo.stickit.QUICK_IMPORT"
         const val ACTION_QUICK_PASTE = "com.barccelo.stickit.QUICK_PASTE"
         const val ACTION_QUICK_FILES = "com.barccelo.stickit.QUICK_FILES"
-        const val ACTION_SHARE_VIDEO_STICKER = "com.barccelo.stickit.SHARE_VIDEO_STICKER"
         const val EXTRA_STICKER_ID = "com.barccelo.stickit.STICKER_ID"
     }
     private lateinit var store: StickerStore
@@ -184,6 +183,14 @@ class MainActivity : ComponentActivity() {
                     pickerHeight = pickerHeight,
                     onEnableShortcuts = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onEnableStickerKeyboard = {
+                        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    },
+                    onChooseStickerKeyboard = {
+                        (getSystemService(Context.INPUT_METHOD_SERVICE)
+                            as android.view.inputmethod.InputMethodManager)
+                            .showInputMethodPicker()
                     },
                     onAddShortcut = { text ->
                         ShortcutSettings.savePhrases(this, shortcutPhrases + text)
@@ -395,10 +402,6 @@ class MainActivity : ComponentActivity() {
                             else "Restaurar GIF original",
                         canUndo = StickerArtworkEditor.canUndo(gifFile),
                         playbackInfo = gifPlaybackInfo,
-                        onSendVideo = if (isWebpSource || isGifSource) ({
-                            editing = null
-                            shareVideoSticker(current.id)
-                        }) else null,
                         onSendGif = {
                             editing = null
                             try {
@@ -477,9 +480,6 @@ class MainActivity : ComponentActivity() {
                 mediaPicker.launch(arrayOf("image/*", "video/*"))
             }
             ACTION_QUICK_PASTE -> requestClipboardPaste()
-            ACTION_SHARE_VIDEO_STICKER -> window.decorView.post {
-                shareVideoSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
-            }
         }
     }
 
@@ -488,33 +488,6 @@ class MainActivity : ComponentActivity() {
      * The overlay never decodes WebP on the UI thread, and WhatsApp is started
      * by an Activity rather than by a background accessibility service.
      */
-    private fun shareVideoSticker(id: Long) {
-        if (busy) {
-            notify("Hay una operación en curso.")
-            return
-        }
-        val sticker = store.all().firstOrNull { it.id == id }
-        if (sticker == null) {
-            notify("No se encontró el sticker seleccionado.")
-            return
-        }
-        var video: File? = null
-        runTask(title = "Preparando vídeo para WhatsApp", onSuccess = {
-            video?.let { output ->
-                try {
-                    ClipboardBridge.shareVideo(this, output)
-                    store.markUsed(sticker)
-                    refresh()
-                } catch (e: Exception) {
-                    notify("No se pudo abrir el envío: ${e.message}")
-                }
-            }
-        }) {
-            video = WhatsAppVideoExport.prepare(this, store.stickerFile(sticker))
-            "MP4 completo preparado. En WhatsApp, activa GIF si aparece esa opción."
-        }
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.decorView.post { consumeClipboardPaste() }
@@ -550,9 +523,6 @@ class MainActivity : ComponentActivity() {
                 mediaPicker.launch(arrayOf("image/*", "video/*"))
             }
             ACTION_QUICK_PASTE -> window.decorView.post { requestClipboardPaste() }
-            ACTION_SHARE_VIDEO_STICKER -> window.decorView.post {
-                shareVideoSticker(intent.getLongExtra(EXTRA_STICKER_ID, -1L))
-            }
             else -> processShareIntent(intent)
         }
     }

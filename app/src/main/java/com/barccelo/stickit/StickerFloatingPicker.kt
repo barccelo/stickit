@@ -513,14 +513,10 @@ class StickerFloatingPicker(
      */
     private fun showStickerActions(anchor: View, sticker: Sticker) {
         val menu = android.widget.PopupMenu(context, anchor)
-        if (WhatsAppVideoExport.supportsSource(store.stickerFile(sticker))) {
-            menu.menu.add(0, 1, 0, "Enviar animación como vídeo MP4")
-        }
         menu.menu.add(0, 2, 1, "Compartir GIF")
         menu.menu.add(0, 3, 2, "Copiar GIF")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> { shareVideoAndClose(sticker); true }
                 2 -> {
                     shareAndClose(sticker)
                     true
@@ -533,24 +529,6 @@ class StickerFloatingPicker(
             }
         }
         menu.show()
-    }
-
-    private fun shareVideoAndClose(sticker: Sticker) {
-        try {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                action = MainActivity.ACTION_SHARE_VIDEO_STICKER
-                putExtra(MainActivity.EXTRA_STICKER_ID, sticker.id)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            context.startActivity(intent)
-            hidePicker()
-            hideSuggestions()
-        } catch (e: Exception) {
-            Toast.makeText(context, "No se pudo abrir WhatsApp: ${e.message}",
-                Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun shareAndClose(sticker: Sticker) {
@@ -568,15 +546,20 @@ class StickerFloatingPicker(
     private fun copyAndClose(sticker: Sticker, removeEmoji: (() -> Boolean)? = null) {
         try {
             val file = store.stickerFile(sticker)
-            ClipboardBridge.copyGif(context, file)
+            // A genuine selected IME may send the original animated WebP
+            // directly to WhatsApp through commitContent. Gboard does not
+            // expose its InputConnection to this floating service.
+            val sentDirectly = StickitKeyboardService.sendFromFloatingPicker(sticker)
+            if (!sentDirectly) ClipboardBridge.copyGif(context, file)
             // Deleting a trigger requires a guarded accessibility action.
             // Do it only for an emoji suggestion, never for ordinary search.
             val cleared = removeEmoji?.invoke() ?: true
             store.markUsed(sticker)
             hidePicker()
             hideSuggestions()
-            Toast.makeText(context, if (cleared)
-                "Sticker copiado · pégalo en WhatsApp"
+            Toast.makeText(context, if (sentDirectly)
+                "Sticker enviado directamente desde el teclado Stickit"
+                else if (cleared) "Sticker copiado · pégalo en WhatsApp"
                 else "Sticker copiado; borra el emoji manualmente",
                 Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {

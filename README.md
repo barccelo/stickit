@@ -184,3 +184,13 @@ Para un GIF animado que llega de la galería o de otra aplicación, Stickit **co
 ### Stickit 0.6.1 — Entrega final de la nueva ruta MP4
 
 Esta versión incluye la importación de GIF sin recodificar, la exportación H.264 para fuentes WebP/GIF originales, la eliminación de todas las pruebas de velocidad y la corrección del recorte de vídeos. `0.6.1` sustituye a `0.6.0` para asegurar que Obtainium descargue el último código firmado, incluidas las mejoras incorporadas después de que comenzara la publicación de la primera versión.
+
+## Stickit 0.6.2 — WebP animado original mediante teclado Android
+
+**Cambio de arquitectura:** el teclado real usa `InputConnection.commitContent` para entregar contenido rico sin recodificación. El flujo de copia al portapapeles no es equivalente al de un teclado de GIFs como Gboard. Android solo permite llamar `commitContent` desde el teclado activo, por lo que la ventana flotante sola, mientras Gboard sea el IME, no puede hacer lo mismo.
+
+- **Nuevo teclado Stickit opcional**, activable desde Ajustes → Envío directo desde teclado. No sustituye el teclado sin consentimiento. El panel incluye la biblioteca, búsqueda por etiquetas y nombres, favoritos y un control «Teclado» para volver al teclado anterior.
+- En WhatsApp el teclado intenta primero entregar el **WebP animado original** `.source.webp` como `image/webp.wasticker` con `commitContent` y permiso temporal de lectura para WhatsApp; si lo rechaza, prueba entregar el GIF como `image/gif`. El envío WebP evita modificar velocidades, fotogramas y duración.
+- Cuando **Stickit es el teclado activo**, un toque sobre el **selector flotante** aprovecha exactamente ese mismo `commitContent`, manteniendo la selección en un toque. Si Gboard sigue activo, el selector mantiene la copia GIF anterior, pues no puede acceder a la conexión privada de Gboard.
+- Se retira de las interfaces «Enviar animación como vídeo MP4», ya que WhatsApp la trataba como vídeo y no resolvía el problema.
+- Esta integración requiere **prueba en el dispositivo y WhatsApp**, porque `image/webp.wasticker` no es una API pública de WhatsApp y puede variar. No se solicitan permisos de red y el teclado no registra mensajes ni contraseñas.

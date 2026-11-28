@@ -153,6 +153,8 @@ fun StickitHome(
     emojiSuggestions: Boolean,
     pickerHeight: Int,
     onEnableShortcuts: () -> Unit,
+    onEnableStickerKeyboard: () -> Unit,
+    onChooseStickerKeyboard: () -> Unit,
     onAddShortcut: (String) -> Unit,
     onRemoveShortcut: (String) -> Unit,
     onToggleSuggestions: (Boolean) -> Unit,
@@ -524,6 +526,31 @@ fun StickitHome(
                                     }
                                     Switch(checked = overlayEnabled, onCheckedChange = onToggleOverlay)
                                 }
+                            }
+                        }
+                        item {
+                            SettingsPanel("Envío directo desde teclado",
+                                "Usa el WebP animado original, sin convertirlo a GIF ni crear paquetes") {
+                                Text("La ventana flotante y Gboard no tienen acceso al envío de imágenes del teclado activo. Activa el teclado opcional Stickit para utilizar la misma vía que los teclados de GIFs. Cuando esté activo, también funcionará desde el selector flotante.",
+                                    color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
+                                OutlinedButton(onClick = onEnableStickerKeyboard,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(13.dp)) {
+                                    Icon(Icons.Outlined.Settings, null,
+                                        modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("1. Habilitar teclado Stickit en Android")
+                                }
+                                Button(onClick = onChooseStickerKeyboard,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(13.dp)) {
+                                    Icon(Icons.Outlined.Keyboard, null,
+                                        modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("2. Seleccionar teclado Stickit")
+                                }
+                                Text("En WhatsApp, toca un sticker del teclado Stickit para enviarlo directamente. Usa «Teclado» para regresar a Gboard. Es una prueba de compatibilidad: depende de que WhatsApp acepte el formato de sticker animado.",
+                                    color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                             }
                         }
                         item {
@@ -947,7 +974,6 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
     onDelete: () -> Unit,
     playbackInfo: String? = null,
-    onSendVideo: (() -> Unit)? = null,
     onSendGif: (() -> Unit)? = null
 ) {
     var name by remember(sticker.id) { mutableStateOf(sticker.name) }
@@ -977,18 +1003,6 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                         "Ej.: 😂, 😡, ❤️", emojiDraft)
                     PackSelector(value = pack, packages = packages,
                         onChange = { pack = it })
-                    if (onSendVideo != null) {
-                        OutlinedButton(onClick = onSendVideo,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Send, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Enviar animación como vídeo MP4")
-                        }
-                        Text("WhatsApp usa MP4 para sus GIF internos. " +
-                            "Si aparece la opción GIF, selecciónala antes de enviar. " +
-                            "El vídeo conserva la duración, pero no la transparencia.",
-                            color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
-                    }
                     if (onSendGif != null) {
                         OutlinedButton(onClick = onSendGif,
                             modifier = Modifier.fillMaxWidth()) {

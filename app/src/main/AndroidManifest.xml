@@ -49,6 +49,18 @@
             android:enabled="true" android:exported="true"
             android:grantUriPermissions="true"
             android:readPermission="com.whatsapp.sticker.READ" />
+        <!-- Optional genuine IME for the same rich-content transport as
+             GIF/sticker keyboards. Not automatically enabled or selected. -->
+        <service android:name=".StickitKeyboardService"
+            android:label="Stickit · Stickers"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im"
+                android:resource="@xml/stickit_input_method" />
+        </service>
         <service android:name=".StickerShortcutService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
