@@ -16,13 +16,16 @@ import android.media.MediaMuxer
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.aureusapps.android.webpandroid.decoder.WebPDecoder
+import com.bumptech.glide.gifdecoder.GifHeaderParser
+import com.bumptech.glide.gifdecoder.StandardGifDecoder
+import java.nio.ByteBuffer
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.math.min
 
 /**
- * Encodes an original animated WebP as silent H.264/MP4, not as GIF pixels.
+ * Encodes original animated WebP or GIF as silent H.264/MP4.
  * WhatsApp GIF messages use MP4 media with a private gifPlayback flag.
  * ACTION_SEND cannot set that flag; WhatsApp may require enabling "GIF".
  */
@@ -34,10 +37,18 @@ internal object WhatsAppVideoExport {
     fun originalWebpFor(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.source.webp")
 
+    fun originalGifFor(gif: File): File =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.source.gif")
+
+    fun supportsSource(gif: File): Boolean =
+        originalWebpFor(gif).isFile || originalGifFor(gif).isFile
+
     fun prepare(context: Context, gif: File): File {
-        val original = originalWebpFor(gif)
-        require(original.isFile && original.length() in 1..20_000_000L) {
-            "Este sticker no conserva el WebP animado original."
+        val original = listOf(originalWebpFor(gif), originalGifFor(gif))
+            .firstOrNull(File::isFile)
+            ?: error("Este sticker no conserva su WebP o GIF animado original.")
+        require(original.length() in 1..20_000_000L) {
+            "El archivo animado original supera el límite de 20 MB."
         }
         val target = File(gif.parentFile, "${gif.nameWithoutExtension}.whatsapp.mp4")
         if (target.isFile && target.length() > 200 &&
@@ -46,9 +57,7 @@ internal object WhatsAppVideoExport {
         }
         val pending = File(gif.parentFile, "${gif.nameWithoutExtension}.pending.mp4")
         try {
-            val uri = FileProvider.getUriForFile(
-                context, "${context.packageName}.fileprovider", original)
-            convert(context, uri, pending)
+            convert(context, original, pending)
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(pending.absolutePath)
@@ -69,33 +78,66 @@ internal object WhatsAppVideoExport {
         } finally { pending.delete() }
     }
 
-    private fun convert(context: Context, uri: Uri, destination: File) {
-        val decoder = WebPDecoder(context)
+    private fun convert(context: Context, source: File, destination: File) {
+        val sourceIsGif = source.extension.equals("gif", true)
+        val decoder = if (sourceIsGif) null else WebPDecoder(context)
+        var gifDecoder: StandardGifDecoder? = null
+        var inputCount = 0
         var codec: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var codecStarted = false
         var muxerStarted = false
         try {
-            decoder.setDataSource(uri)
-            val details = decoder.decodeInfo()
-            require(details.width in 1..4096 && details.height in 1..4096) {
-                "Dimensiones WebP no admitidas."
-            }
             val ends = ArrayList<Int>()
-            while (decoder.hasNextFrame()) {
-                require(ends.size < WebPFrameTiming.MAX_SOURCE_FRAMES) {
-                    "Demasiados fotogramas."
+            if (sourceIsGif) {
+                val bytes = source.readBytes()
+                val header = GifHeaderParser().setData(
+                    ByteBuffer.wrap(bytes)).parseHeader()
+                require(header.numFrames >= 2 &&
+                    header.numFrames <= WebPFrameTiming.MAX_SOURCE_FRAMES) {
+                    "Este GIF no contiene animación compatible."
                 }
-                val frame = decoder.decodeNextFrame()
-                requireNotNull(frame.frame) { "Error al leer el WebP." }
-                ends.add(frame.timestamp)
-                require(frame.timestamp <= WebPFrameTiming.MAX_DURATION_MS) {
-                    "La animación supera 30 segundos."
+                val delays = GifFrameTiming.delaysCentiseconds(bytes)
+                require(delays.size == header.numFrames) {
+                    "No se pudieron interpretar los tiempos del GIF."
                 }
+                var total = 0L
+                delays.forEach { delay ->
+                    total += GifFrameTiming.sourceDelayMs(delay)
+                    require(total <= WebPFrameTiming.MAX_DURATION_MS) {
+                        "El GIF supera 30 segundos."
+                    }
+                    ends.add(total.toInt())
+                }
+                gifDecoder = StandardGifDecoder(
+                    GifImportNormalizer.BitmapProvider(), header,
+                    ByteBuffer.wrap(bytes))
+                inputCount = header.numFrames
+            } else {
+                val webp = requireNotNull(decoder)
+                val uri = FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", source)
+                webp.setDataSource(uri)
+                val details = webp.decodeInfo()
+                require(details.width in 1..4096 && details.height in 1..4096) {
+                    "Dimensiones WebP no admitidas."
+                }
+                while (webp.hasNextFrame()) {
+                    require(ends.size < WebPFrameTiming.MAX_SOURCE_FRAMES) {
+                        "Demasiados fotogramas."
+                    }
+                    val frame = webp.decodeNextFrame()
+                    requireNotNull(frame.frame) { "Error al leer el WebP." }
+                    ends.add(frame.timestamp)
+                    require(frame.timestamp <= WebPFrameTiming.MAX_DURATION_MS) {
+                        "La animación supera 30 segundos."
+                    }
+                }
+                inputCount = ends.size
+                webp.reset()
             }
             val timeline = WebPFrameTiming.fullAtReferenceCadence(ends)
             val totalUs = timeline.sumOf { it.delayCentiseconds.toLong() * 10_000L }
-            decoder.reset()
             val format = MediaFormat.createVideoFormat(MIME, SIDE, SIDE).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -183,17 +225,27 @@ internal object WhatsAppVideoExport {
             var pts = 0L
             var lastPixels: IntArray? = null
             var lastDelay = 0L
-            while (decoder.hasNextFrame() && outputIndex < timeline.size) {
-                val bitmap = requireNotNull(decoder.decodeNextFrame().frame) {
-                    "No se pudo recuperar un fotograma."
+            while (sourceIndex < inputCount && outputIndex < timeline.size) {
+                val bitmap = if (sourceIsGif) {
+                    val reader = requireNotNull(gifDecoder)
+                    reader.advance()
+                    reader.nextFrame
+                } else requireNotNull(decoder).decodeNextFrame().frame
+                val frame = requireNotNull(bitmap) {
+                    "No se pudo recuperar un fotograma animado."
                 }
-                if (sourceIndex == timeline[outputIndex].sourceIndex) {
-                    val pixels = opaqueSquare(bitmap)
-                    submit(pixels, pts)
-                    lastPixels = pixels
-                    lastDelay = timeline[outputIndex].delayCentiseconds.toLong() * 10_000L
-                    pts += lastDelay
-                    outputIndex++
+                try {
+                    if (sourceIndex == timeline[outputIndex].sourceIndex) {
+                        val pixels = opaqueSquare(frame)
+                        submit(pixels, pts)
+                        lastPixels = pixels
+                        lastDelay = timeline[outputIndex].delayCentiseconds.toLong() * 10_000L
+                        pts += lastDelay
+                        outputIndex++
+                    }
+                } finally {
+                    // Glide creates new bitmaps; libwebp recycles/owns its own.
+                    if (sourceIsGif && !frame.isRecycled) frame.recycle()
                 }
                 sourceIndex++
             }
@@ -214,8 +266,9 @@ internal object WhatsAppVideoExport {
                 if (muxerStarted) try { muxer.stop() } catch (_: Exception) {}
                 muxer.release()
             }
+            gifDecoder?.clear()
             // libwebp owns and reuses decoded bitmaps; do not recycle them.
-            decoder.release()
+            decoder?.release()
         }
     }
 
