@@ -9,14 +9,13 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
 /**
- * Normalize source GIF playback before sharing through WhatsApp's GIF paste
- * workflow. We deliberately use the same 25 fps, 2.4 s timeline as the
- * successful video import path, without lossy GIF -> MP4 -> GIF conversion.
- * Source frames are selected using their raw GIF timing; exported frames
- * always receive safe 40 ms delays (or appropriately rounded equivalents).
+ * Normalize an imported GIF to one full-duration fallback GIF.
+ * Source frame timestamps are preserved through safe 25 fps resampling, not
+ * clipped to the first 2.4 s. Actual WhatsApp GIF presentation depends on
+ * transport: sending an H.264 MP4 is a separate path.
  */
 internal object GifImportNormalizer {
-    private class BitmapProvider : GifDecoder.BitmapProvider {
+    internal class BitmapProvider : GifDecoder.BitmapProvider {
         override fun obtain(width: Int, height: Int, config: Bitmap.Config): Bitmap =
             Bitmap.createBitmap(width, height, config)
 
@@ -43,10 +42,15 @@ internal object GifImportNormalizer {
         require(delaysCs.size == header.numFrames) {
             "No se pudieron interpretar los tiempos del GIF"
         }
-        // Use the identical sample cadence and clip length as MP4 -> GIF.
-        // Distinct source GIF delays are only used to locate the source image;
-        // they are NEVER reused for output playback durations.
-        val timeline = GifFrameTiming.videoCompatibleTimeline(delaysCs)
+        // Do not clip longer imports. The source is preserved separately
+        // so a video/MP4 export can bypass the GIF paste route entirely.
+        val duration = GifFrameTiming.effectiveDurationMs(delaysCs)
+        require(duration in 40..WebPFrameTiming.MAX_DURATION_MS) {
+            "El GIF dura más de 30 segundos; no se recortará."
+        }
+        val timeline = GifFrameTiming.samples(duration, frameCap = 750).map {
+            GifTimeline.Frame(it.timeMs.toLong() * 1000L, it.delayCentiseconds)
+        }
         val sourceIndices = GifFrameTiming.sourceIndicesFor(delaysCs, timeline)
         val decoder = StandardGifDecoder(BitmapProvider(), header, ByteBuffer.wrap(input))
         try {
