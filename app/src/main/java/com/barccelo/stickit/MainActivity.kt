@@ -187,11 +187,6 @@ class MainActivity : ComponentActivity() {
                     onEnableStickerKeyboard = {
                         startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                     },
-                    onChooseStickerKeyboard = {
-                        (getSystemService(Context.INPUT_METHOD_SERVICE)
-                            as android.view.inputmethod.InputMethodManager)
-                            .showInputMethodPicker()
-                    },
                     onAddShortcut = { text ->
                         ShortcutSettings.savePhrases(this, shortcutPhrases + text)
                         refreshShortcutSettings()

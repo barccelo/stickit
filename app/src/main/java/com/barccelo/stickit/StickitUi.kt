@@ -154,7 +154,6 @@ fun StickitHome(
     pickerHeight: Int,
     onEnableShortcuts: () -> Unit,
     onEnableStickerKeyboard: () -> Unit,
-    onChooseStickerKeyboard: () -> Unit,
     onAddShortcut: (String) -> Unit,
     onRemoveShortcut: (String) -> Unit,
     onToggleSuggestions: (Boolean) -> Unit,
@@ -529,9 +528,9 @@ fun StickitHome(
                             }
                         }
                         item {
-                            SettingsPanel("Envío de stickers animados",
-                                "Mantén Gboard y prueba enviar el WebP original sin paquetes") {
-                                Text("Desde el selector flotante, Stickit intenta enviar el WebP original directamente a WhatsApp si el sticker cumple sus límites. WhatsApp puede pedir elegir la conversación. Si esa vía no está disponible, se mantiene la copia GIF. El teclado Stickit sigue como opción adicional, no es obligatorio.",
+                            SettingsPanel("Envío directo con Gboard",
+                                "Un toque en el selector flotante, sin abandonar el chat") {
+                                Text("Stickit usa un puente instantáneo: al tocar el sticker, Android activa brevemente la conexión de Stickit, entrega el WebP original a la conversación abierta y restaura Gboard (o tu teclado anterior). No se abre ningún selector de conversaciones y no tienes que escribir en otro teclado.",
                                     color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
                                 OutlinedButton(onClick = onEnableStickerKeyboard,
                                     modifier = Modifier.fillMaxWidth(),
@@ -539,17 +538,9 @@ fun StickitHome(
                                     Icon(Icons.Outlined.Settings, null,
                                         modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Opcional: habilitar teclado Stickit")
+                                    Text("Habilitar puente Stickit (una sola vez)")
                                 }
-                                Button(onClick = onChooseStickerKeyboard,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(13.dp)) {
-                                    Icon(Icons.Outlined.Keyboard, null,
-                                        modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Opcional: usar teclado Stickit")
-                                }
-                                Text("El teclado Stickit utiliza commitContent, que solo admite el teclado activo. La entrega sin reemplazar Gboard utiliza otra acción de WhatsApp y puede abrir su selector de conversaciones; su compatibilidad depende de la versión instalada.",
+                                Text("Solo necesitas tener habilitados los atajos de accesibilidad y el teclado Stickit como método disponible. No lo selecciones como teclado habitual: Gboard seguirá siendo el principal y se restaurará automáticamente. Si Android no permite el cambio, se copiará el GIF tradicional.",
                                     color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                             }
                         }

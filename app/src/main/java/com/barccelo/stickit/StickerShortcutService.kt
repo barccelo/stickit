@@ -3,6 +3,11 @@ package com.barccelo.stickit
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import android.view.inputmethod.InputMethodManager
+import java.io.File
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.provider.Settings
@@ -41,6 +46,8 @@ class StickerShortcutService : AccessibilityService() {
     private var shortcutArmed = true
     private var lastChatPackage: String? = null
     private var lastChatObservedAt = 0L
+    private val handoffHandler = Handler(Looper.getMainLooper())
+    private var handoffSequence: Long? = null
 
     /**
      * The overlay may own accessibility focus after the picker opens.
@@ -52,6 +59,103 @@ class StickerShortcutService : AccessibilityService() {
         if (direct != null) return direct
         val age = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
         return lastChatPackage?.takeIf { age in 0..60_000L }
+    }
+
+    /**
+     * Hand over exactly one animated WebP to WhatsApp while preserving Gboard.
+     * No conversation picker. A successful request returns immediately; after
+     * the overlay disappears, Accessibility's official keyboard controller
+     * temporarily activates our IME to call commitContent on the same chat.
+     *
+     * Stickit must be enabled ONCE as an Android input method; it does not
+     * have to be the default keyboard.
+     */
+    fun sendFromFloatingSticker(sticker: Sticker): Boolean {
+        if (!::store.isInitialized) return false
+        val source = File(File(filesDir, "stickers"),
+            "${File(sticker.fileName).nameWithoutExtension}.source.webp")
+        if (!source.isFile) return false
+
+        val target = currentChatPackage() ?: return false
+        val sinceChat = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
+        val currentTop = rootInActiveWindow?.packageName?.toString()
+        if (currentTop != target && sinceChat !in 0..4_000L) return false
+
+        val previous = Settings.Secure.getString(contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        if (previous.isBlank()) return false
+
+        val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE)
+            as InputMethodManager
+        val ourMethod = inputManager.enabledInputMethodList.firstOrNull { candidate ->
+            candidate.packageName == packageName &&
+                candidate.serviceName == StickitKeyboardService::class.java.name
+        }
+        if (ourMethod == null) {
+            Toast.makeText(this,
+                "Habilita «Teclado Stickit» una sola vez en Ajustes; Gboard seguirá como principal",
+                Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (previous == ourMethod.id) return false
+        val request = StickerImeHandoff.start(sticker.id, target, previous)
+            ?: return false
+        handoffSequence = request.token
+
+        // The picker closes synchronously after this returns. Wait until the
+        // chat has recovered focus before switching input method.
+        handoffHandler.postDelayed({
+            if (StickerImeHandoff.peek()?.token != request.token) return@postDelayed
+            if (currentChatPackage() != target) {
+                failTemporarySend(request, "El chat perdió el foco")
+                return@postDelayed
+            }
+            val changed = try {
+                softKeyboardController.switchToInputMethod(ourMethod.id)
+            } catch (_: Exception) {
+                false
+            }
+            if (!changed) {
+                failTemporarySend(request, "No se pudo activar el puente Stickit")
+            }
+        }, 90L)
+
+        // A lost focus or an IME restart must never leave Stickit selected.
+        handoffHandler.postDelayed({
+            if (handoffSequence != request.token) return@postDelayed
+            val waiting = StickerImeHandoff.cancel(request.token)
+            if (waiting != null) {
+                copyFallbackSticker(waiting.stickerId,
+                    "El envío directo no respondió")
+            }
+            val selected = Settings.Secure.getString(contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+            if (selected == ourMethod.id) {
+                try { softKeyboardController.switchToInputMethod(previous) }
+                catch (_: Exception) {}
+            }
+            handoffSequence = null
+        }, 4_300L)
+        return true
+    }
+
+    private fun failTemporarySend(request: StickerImeHandoff.Request, note: String) {
+        if (StickerImeHandoff.cancel(request.token) != null) {
+            copyFallbackSticker(request.stickerId, note)
+        }
+        if (handoffSequence == request.token) handoffSequence = null
+    }
+
+    private fun copyFallbackSticker(id: Long, note: String) {
+        try {
+            store.all().firstOrNull { it.id == id }?.let {
+                ClipboardBridge.copyGif(this, store.stickerFile(it))
+            }
+            Toast.makeText(this, "$note; GIF copiado como alternativa",
+                Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, note, Toast.LENGTH_LONG).show()
+        }
     }
 
     private var catalogCache: List<Sticker> = emptyList()
@@ -246,6 +350,8 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handoffSequence?.let { StickerImeHandoff.cancel(it) }
+        handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
         if (activeRef?.get() === this) activeRef = null
         super.onDestroy()

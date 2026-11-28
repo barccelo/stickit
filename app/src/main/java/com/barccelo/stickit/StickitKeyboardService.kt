@@ -8,6 +8,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.widget.FrameLayout
+import android.widget.Toast
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -43,6 +47,9 @@ class StickitKeyboardService : InputMethodService() {
     }
 
     private val store by lazy { StickerStore(applicationContext) }
+    private val handoffHandler = Handler(Looper.getMainLooper())
+    private var handoffScheduledToken: Long? = null
+    private var usingTinyHandoffView = false
     private var entries: List<Sticker> = emptyList()
     private var filtered: List<Sticker> = emptyList()
     private var query = ""
@@ -88,6 +95,20 @@ class StickitKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
+        if (StickerImeHandoff.peek() != null) {
+            // The user continues using Gboard. Do not show Stickit's separate
+            // keyboard just to deliver one animated sticker.
+            usingTinyHandoffView = true
+            return FrameLayout(this).apply {
+                layoutParams = ViewGroup.LayoutParams(-1, dp(1))
+                minimumHeight = dp(1)
+            }
+        }
+        usingTinyHandoffView = false
+        return createFullKeyboardView()
+    }
+
+    private fun createFullKeyboardView(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(panel)
@@ -212,12 +233,79 @@ class StickitKeyboardService : InputMethodService() {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
         activeService = this
+        schedulePendingHandoff(info)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         activeService = this
+        if (schedulePendingHandoff(info)) return
+        if (usingTinyHandoffView) {
+            usingTinyHandoffView = false
+            setInputView(createFullKeyboardView())
+        }
         reload()
+    }
+
+    /**
+     * onStartInput may arrive before currentInputConnection is ready. Schedule
+     * a single asynchronous attempt; do not claim the request prematurely.
+     */
+    private fun schedulePendingHandoff(info: EditorInfo?): Boolean {
+        val request = StickerImeHandoff.peek() ?: return false
+        if (info?.packageName != request.targetPackage) return true
+        if (handoffScheduledToken != request.token) {
+            handoffScheduledToken = request.token
+            handoffHandler.postDelayed({
+                runPendingHandoff(request.token, 0)
+            }, 45L)
+        }
+        return true
+    }
+
+    private fun runPendingHandoff(token: Long, attempt: Int) {
+        val request = StickerImeHandoff.peek() ?: return
+        if (request.token != token) return
+        if (currentInputEditorInfo?.packageName != request.targetPackage ||
+            currentInputConnection == null) {
+            if (attempt < 15) {
+                handoffHandler.postDelayed({ runPendingHandoff(token, attempt + 1) }, 60L)
+            }
+            return
+        }
+        val claimed = StickerImeHandoff.claim(token, request.targetPackage)
+            ?: return
+        val sticker = try {
+            store.all().firstOrNull { it.id == claimed.stickerId }
+        } catch (_: Exception) { null }
+        val delivered = sticker?.let {
+            try { commitSticker(it, floating = true, webpOnly = true) }
+            catch (_: Exception) { false }
+        } == true
+        if (!delivered) {
+            // A rejected rich-content field must not silently leave the user
+            // on another keyboard. Preserve the old GIF clipboard fallback.
+            try {
+                sticker?.let { ClipboardBridge.copyGif(this, store.stickerFile(it)) }
+                Toast.makeText(this,
+                    "WhatsApp rechazó el envío directo; GIF copiado",
+                    Toast.LENGTH_LONG).show()
+            } catch (_: Exception) { }
+        }
+        handoffHandler.postDelayed({ returnToPreviousKeyboard(claimed.returnImeId) }, 130L)
+    }
+
+    private fun returnToPreviousKeyboard(previousId: String) {
+        try {
+            val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as InputMethodManager
+            val enabled = inputManager.enabledInputMethodList.any { it.id == previousId }
+            if (enabled) {
+                switchInputMethod(previousId)
+                return
+            }
+        } catch (_: Exception) { }
+        try { switchToPreviousInputMethod() } catch (_: Exception) {}
     }
 
     override fun onFinishInput() {
@@ -226,6 +314,7 @@ class StickitKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        handoffHandler.removeCallbacksAndMessages(null)
         if (activeService === this) activeService = null
         super.onDestroy()
     }
@@ -256,7 +345,8 @@ class StickitKeyboardService : InputMethodService() {
         }
     }
 
-    private fun commitSticker(sticker: Sticker, floating: Boolean): Boolean {
+    private fun commitSticker(sticker: Sticker, floating: Boolean,
+        webpOnly: Boolean = false): Boolean {
         val connection = currentInputConnection ?: return false
         val editor = currentInputEditorInfo ?: return false
         val packageName = editor.packageName.orEmpty()
@@ -280,7 +370,7 @@ class StickitKeyboardService : InputMethodService() {
         if (originalWebp.isFile && !whatsapp && accepts("image/webp")) {
             options.add(originalWebp to "image/webp")
         }
-        if (gif.isFile && (whatsapp || accepts("image/gif"))) {
+        if (!webpOnly && gif.isFile && (whatsapp || accepts("image/gif"))) {
             options.add(gif to "image/gif")
         }
 
