@@ -165,7 +165,6 @@ fun StickitHome(
     onFolder: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
-    onOptimizeAnimated: () -> Unit,
     onCopy: (Sticker) -> Unit,
     onEdit: (Sticker) -> Unit,
     onFavorite: (Sticker) -> Unit,
@@ -634,22 +633,6 @@ fun StickitHome(
                             }
                         }
                         item {
-                            SettingsPanel("Animaciones para WhatsApp",
-                                "GIF más ligeros, completos y sin instalar paquetes") {
-                                OutlinedButton(onClick = onOptimizeAnimated,
-                                    enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp)) {
-                                    Icon(Icons.Outlined.AutoFixHigh, null,
-                                        modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Optimizar GIFs existentes")
-                                }
-                                Text("Reconstruye todos los stickers importados de WebP usando sus originales: resolución optimizada y menos píxeles por cuadro. Conserva la animación completa, etiquetas, nombres y favoritos. Para comparar un solo sticker, usa Editar → Comparar modos.",
-                                    color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
-                            }
-                        }
-                        item {
                             SettingsPanel("Copia de seguridad", "Respaldo local que incluye imágenes, GIF, etiquetas, favoritos y paquetes") {
                                 Button(onClick = onExportBackup,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -962,9 +945,8 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     onSave: (String, String, String, String) -> Unit,
     packages: List<String>,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
-    onDelete: () -> Unit, onWebpProfile: ((Int) -> Unit)? = null,
+    onDelete: () -> Unit,
     playbackInfo: String? = null,
-    onAddNativeWhatsApp: (() -> Unit)? = null,
     onSendGif: (() -> Unit)? = null
 ) {
     var name by remember(sticker.id) { mutableStateOf(sticker.name) }
@@ -974,7 +956,6 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     val emojiDraft = remember(sticker.id) { mutableStateOf("") }
     var pack by remember(sticker.id) { mutableStateOf(sticker.pack) }
     var deletion by remember { mutableStateOf(false) }
-    var playbackMenu by remember(sticker.id) { mutableStateOf(false) }
     if (deletion) {
         AlertDialog(onDismissRequest = { deletion = false },
             title = { Text("Eliminar sticker") },
@@ -1015,72 +996,8 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                         Text(playbackInfo, color = Secondary,
                             fontSize = 12.sp)
                     }
-                    if (onWebpProfile != null) {
-                        Text("Reproducción en WhatsApp",
-                            color = Ink, fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp)
-                        Box {
-                            OutlinedButton(onClick = { playbackMenu = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(13.dp)) {
-                                Text("Comparar modos de reproducción")
-                                Spacer(Modifier.width(4.dp))
-                                Icon(Icons.Outlined.ArrowDropDown, null,
-                                    Modifier.size(18.dp))
-                            }
-                            DropdownMenu(expanded = playbackMenu,
-                                onDismissRequest = { playbackMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Completo · GIF ligero (nuevo)") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(4)
-                                    })
-                                DropdownMenuItem(
-                                    text = { Text("Completo · GIF ultraligero (prueba)") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(5)
-                                    })
-                                DropdownMenuItem(
-                                    text = { Text("Completo · WhatsApp (60 cuadros)") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(0)
-                                    })
-                                DropdownMenuItem(
-                                    text = { Text("Completo · mayor fluidez") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(1)
-                                    })
-                                DropdownMenuItem(
-                                    text = { Text("Completo · ritmo de referencia (nuevo)") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(3)
-                                    })
-                                DropdownMenuItem(
-                                    text = { Text("Referencia corta · 2,4 s") },
-                                    onClick = {
-                                        playbackMenu = false
-                                        onWebpProfile(2)
-                                    })
-                            }
-                        }
-                        Text("Los modos ligeros conservan toda la duración, reducen resolución y eliminan bordes transparentes para disminuir los datos que WhatsApp debe procesar. El de 2,4 s queda como referencia. Prueba un GIF completo: la reproducción final depende de WhatsApp.",
-                            color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
-                    } else if (canReprocess) {
+                    if (canReprocess) {
                         TextButton(onClick = onReprocess) { Text(reprocessLabel) }
-                    }
-                    if (onAddNativeWhatsApp != null) {
-                        OutlinedButton(onClick = onAddNativeWhatsApp,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(13.dp)) {
-                            Text("Añadir como sticker animado a WhatsApp")
-                        }
-                        Text("Evita el GIF y utiliza el WebP animado original, sin cambiar su velocidad. Stickit reúne stickers compatibles de toda la biblioteca (WhatsApp exige de 3 a 30 y hasta 10 s por sticker). Confirma la incorporación en WhatsApp; después envíalos desde su selector de stickers.",
-                            color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                     TextButton(onClick = { deletion = true }) {
                         Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp))

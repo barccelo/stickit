@@ -144,8 +144,7 @@ object GifConverter {
      */
     fun reprocessStoredWebp(
         context: Context,
-        file: File,
-        profile: WebPPlaybackProfile = WebPPlaybackProfile.LIGHT_FULL
+        file: File
     ) {
         val source = File(file.parentFile,
             "${file.nameWithoutExtension}.source.webp")
@@ -162,7 +161,7 @@ object GifConverter {
                 context, "${context.packageName}.fileprovider", source
             )
             WebPStickerImport.convert(context, uri, temporary,
-                { bitmap, size -> squarePixels(bitmap, size) }, profile)
+                { bitmap, size -> squarePixels(bitmap, size) })
             validate(temporary)
             try {
                 java.nio.file.Files.move(

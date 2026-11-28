@@ -18,23 +18,12 @@ import java.io.FileOutputStream
  * The two passes extract exact cumulative end timestamps and then encode
  * frame content. No source frame is stored or recycled by this class.
  */
-/**
- * Explicit A/B modes preserve the original source and allow the user to
- * compare WhatsApp's treatment of long GIFs. The short mode intentionally
- * clips and is only a diagnostic reference to the formerly working export.
- */
-enum class WebPPlaybackProfile {
-    WHATSAPP_COMPAT, HIGH_FPS, SHORT_REFERENCE, FULL_REFERENCE_RHYTHM,
-    LIGHT_FULL, EXTRA_LIGHT_FULL
-}
-
 internal object WebPStickerImport {
     fun convert(
         context: Context,
         uri: Uri,
         destination: File,
-        square: (Bitmap, Int) -> IntArray,
-        profile: WebPPlaybackProfile = WebPPlaybackProfile.LIGHT_FULL
+        square: (Bitmap, Int) -> IntArray
     ) {
         val decoder = WebPDecoder(context)
         try {
@@ -61,43 +50,16 @@ internal object WebPStickerImport {
                 }
             }
 
-            val frames = when (profile) {
-                WebPPlaybackProfile.WHATSAPP_COMPAT ->
-                    WebPFrameTiming.plan(frameEndTimes,
-                        WebPFrameTiming.COMPAT_FRAME_CAP)
-                WebPPlaybackProfile.HIGH_FPS ->
-                    WebPFrameTiming.plan(frameEndTimes,
-                        WebPFrameTiming.SMOOTH_FRAME_CAP)
-                WebPPlaybackProfile.SHORT_REFERENCE ->
-                    WebPFrameTiming.plan(frameEndTimes,
-                        WebPFrameTiming.COMPAT_FRAME_CAP,
-                        WebPFrameTiming.SHORT_REFERENCE_MS)
-                WebPPlaybackProfile.FULL_REFERENCE_RHYTHM,
-                WebPPlaybackProfile.LIGHT_FULL,
-                WebPPlaybackProfile.EXTRA_LIGHT_FULL ->
-                    WebPFrameTiming.fullAtReferenceCadence(frameEndTimes)
-            }
-            // Smaller frames lower GIF decode and transfer load without
-            // changing the number, timestamps or duration of source samples.
-            val isCompact = profile == WebPPlaybackProfile.LIGHT_FULL ||
-                profile == WebPPlaybackProfile.EXTRA_LIGHT_FULL
-            val duration = frameEndTimes.last()
-            val size = when (profile) {
-                WebPPlaybackProfile.LIGHT_FULL -> when {
-                    duration <= 6_000 -> 160
-                    duration <= 12_000 -> 144
-                    else -> 128
-                }
-                WebPPlaybackProfile.EXTRA_LIGHT_FULL ->
-                    if (duration <= 12_000) 112 else 96
-                else -> 256
-            }
+            // Single fallback GIF format, full duration. The unsuccessful
+            // playback profiles are removed from the UI and encoder.
+            val frames = WebPFrameTiming.fullAtReferenceCadence(frameEndTimes)
+            val size = 256
             decoder.reset()
 
             // Pass 2: use the same decoder-owned reusable bitmap. The
             // square() converter makes and recycles only its OWN bitmap.
             FileOutputStream(destination).use { output ->
-                val gif = GifWriter(output, size, cropTransparentBounds = isCompact)
+                val gif = GifWriter(output, size)
                 var sourceIndex = 0
                 var written = 0
                 while (decoder.hasNextFrame() && written < frames.size) {
