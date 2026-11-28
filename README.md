@@ -210,3 +210,7 @@ Esta versión incluye la importación de GIF sin recodificar, la exportación H.
 - Requisitos: el servicio de accesibilidad de Stickit activo para STK, y el método de entrada Stickit **habilitado** en Android (solo una vez). Stickit no necesita estar seleccionado ni reemplazar a Gboard.
 - Protección: solo se activa con un toque explícito en un sticker y cuando el chat actual es WhatsApp/WhatsApp Business. Un temporizador restaura el teclado anterior si WhatsApp pierde el foco o no concede la conexión; si no se puede usar, conserva la copia GIF existente. Ningún mensaje ni campo de escritura se almacena.
 - Esta integración conserva el cursor corregido y requiere una verificación de uso real en el teléfono, especialmente que el cambio momentáneo sea imperceptible.
+
+### Selector flotante con el chat detrás
+
+El selector flotante es una ventana que puede tener el foco mientras el usuario busca un sticker. El servicio ahora examina las **ventanas interactivas visibles** para comprobar que WhatsApp sigue debajo del selector, sin exigir que el usuario haya escrito algo en los últimos cuatro segundos. Esto permite buscar stickers con calma y entregar el contenido a la misma conversación después de ocultar el panel. Se deshabilita el traspaso cuando el chat ya no está presente.

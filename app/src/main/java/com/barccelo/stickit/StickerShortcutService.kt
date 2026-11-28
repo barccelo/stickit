@@ -10,6 +10,7 @@ import android.view.inputmethod.InputMethodManager
 import java.io.File
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.provider.Settings
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -79,7 +80,8 @@ class StickerShortcutService : AccessibilityService() {
         val target = currentChatPackage() ?: return false
         val sinceChat = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
         val currentTop = rootInActiveWindow?.packageName?.toString()
-        if (currentTop != target && sinceChat !in 0..4_000L) return false
+        if (!isChatWindowPresent(target) &&
+            currentTop != target && sinceChat !in 0..4_000L) return false
 
         val previous = Settings.Secure.getString(contentResolver,
             Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
@@ -106,7 +108,10 @@ class StickerShortcutService : AccessibilityService() {
         // chat has recovered focus before switching input method.
         handoffHandler.postDelayed({
             if (StickerImeHandoff.peek()?.token != request.token) return@postDelayed
-            if (currentChatPackage() != target) {
+            if (currentChatPackage() != target ||
+                (!isChatWindowPresent(target) &&
+                    android.os.SystemClock.elapsedRealtime() -
+                        lastChatObservedAt > 4_000L)) {
                 failTemporarySend(request, "El chat perdió el foco")
                 return@postDelayed
             }
@@ -156,6 +161,21 @@ class StickerShortcutService : AccessibilityService() {
         } catch (_: Exception) {
             Toast.makeText(this, note, Toast.LENGTH_LONG).show()
         }
+    }
+
+    /**
+     * The floating panel is focusable and can remain open for a while.
+     * Inspect all interactive windows rather than assuming the last typing
+     * event was recent; WhatsApp may remain visible UNDER our picker.
+     */
+    private fun isChatWindowPresent(target: String): Boolean {
+        if (rootInActiveWindow?.packageName?.toString() == target) return true
+        return try {
+            windows.any { window ->
+                window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    window.root?.packageName?.toString() == target
+            }
+        } catch (_: Exception) { false }
     }
 
     private var catalogCache: List<Sticker> = emptyList()
