@@ -395,7 +395,7 @@ class MainActivity : ComponentActivity() {
                             else "Reprocesar GIF para WhatsApp",
                         canUndo = StickerArtworkEditor.canUndo(gifFile),
                         playbackInfo = gifPlaybackInfo,
-                        onSendVideo = if (isWebpSource) ({
+                        onSendVideo = if (isWebpSource || isGifSource) ({
                             editing = null
                             shareVideoSticker(current.id)
                         }) else null,

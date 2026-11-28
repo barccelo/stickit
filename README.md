@@ -172,3 +172,7 @@ La ruta de los GIF internos de WhatsApp utiliza vídeos MP4/H.264 con un indicad
 - En **Editar sticker** o mediante pulsación prolongada en el selector flotante, el botón **«Enviar animación como vídeo MP4»** genera localmente un vídeo H.264 Baseline, YUV420, 256×256, sin sonido y con **duración completa**, a partir de su WebP original. Utiliza MediaCodec y MediaMuxer de Android, sin FFmpeg ni servidores.
 - El vídeo se comparte con Android. Si WhatsApp ofrece «GIF» en la vista previa, hay que activarlo allí. **No podemos garantizar que WhatsApp etiquete automáticamente el MP4 como GIF** desde una app externa. Este es un transporte realmente diferente del GIF pegado.
 - La ruta de copia GIF sigue intacta y los stickers permanecen guardados. Los MP4 se generan bajo demanda y se eliminan al borrar el sticker. H.264 no admite alfa, por lo que las zonas transparentes tendrán fondo blanco.
+
+### MP4 de GIFs originales
+
+La conversión H.264 también acepta stickers importados directamente desde GIF (por ejemplo, una grabación de pantalla convertida a GIF) cuando Stickit conserva su archivo `.source.gif`. Se usan las duraciones originales de cada fotograma, en vez del GIF derivado que en versiones anteriores podía haber quedado recortado. El selector ofrece la acción MP4 tanto para WebP como para GIF originales.

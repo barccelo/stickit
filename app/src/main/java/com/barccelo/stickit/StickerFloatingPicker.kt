@@ -513,7 +513,7 @@ class StickerFloatingPicker(
      */
     private fun showStickerActions(anchor: View, sticker: Sticker) {
         val menu = android.widget.PopupMenu(context, anchor)
-        if (WhatsAppVideoExport.originalWebpFor(store.stickerFile(sticker)).isFile) {
+        if (WhatsAppVideoExport.supportsSource(store.stickerFile(sticker))) {
             menu.menu.add(0, 1, 0, "Enviar animación como vídeo MP4")
         }
         menu.menu.add(0, 2, 1, "Compartir GIF")
