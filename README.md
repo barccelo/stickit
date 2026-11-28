@@ -180,3 +180,7 @@ La conversión H.264 también acepta stickers importados directamente desde GIF 
 ### GIF importados sin recomprimir
 
 Para un GIF animado que llega de la galería o de otra aplicación, Stickit **conserva el archivo GIF completo byte a byte** y guarda su copia `.source.gif`. Se elimina la pasada de normalización de GIF que anteriormente lo recortaba o cambiaba la reproducción. «Restaurar GIF original» recupera esa copia sin alterar la temporización. Esto no fuerza a WhatsApp a tratar GIFs externos como internos, pero sí impide que Stickit introduzca lentitud o recortes adicionales en el archivo original.
+
+### Stickit 0.6.1 — Entrega final de la nueva ruta MP4
+
+Esta versión incluye la importación de GIF sin recodificar, la exportación H.264 para fuentes WebP/GIF originales, la eliminación de todas las pruebas de velocidad y la corrección del recorte de vídeos. `0.6.1` sustituye a `0.6.0` para asegurar que Obtainium descargue el último código firmado, incluidas las mejoras incorporadas después de que comenzara la publicación de la primera versión.
