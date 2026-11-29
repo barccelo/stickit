@@ -10,7 +10,7 @@ package com.barccelo.stickit
  * This parser reads at most the first 30 bytes; no native decoder or
  * potentially expensive bitmap allocation is needed when choosing a sticker.
  */
-internal object WebpStickerHeader {
+object WebpStickerHeader {
     data class Size(val width: Int, val height: Int)
 
     fun canvasSize(data: ByteArray): Size? {
