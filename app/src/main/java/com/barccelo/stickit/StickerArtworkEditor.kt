@@ -3,6 +3,7 @@ package com.barccelo.stickit
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
@@ -16,6 +17,7 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.math.min
+import kotlin.math.max
 
 data class ArtworkEdits(
     val caption: String = "",
@@ -115,6 +117,50 @@ object StickerArtworkEditor {
             decoder.clear()
             tmp.delete()
         }
+    }
+
+    /**
+     * Centre a square over the visible first-frame artwork, excluding transparent
+     * padding when possible. It is only a suggested selection: the user may move
+     * or expand it before applying any edits to the animation.
+     */
+    fun suggestSquareCrop(file: File): StickerCropArea {
+        val fallback = StickerCropArea(0.1f, 0.1f, 0.9f, 0.9f)
+        return try {
+            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) {
+                decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            try {
+                val width = bitmap.width
+                val height = bitmap.height
+                var x0 = width
+                var x1 = -1
+                var y0 = height
+                var y1 = -1
+                val stepX = max(1, width / 200)
+                val stepY = max(1, height / 200)
+                for (y in 0 until height step stepY) {
+                    for (x in 0 until width step stepX) {
+                        if (Color.alpha(bitmap.getPixel(x, y)) >= 32) {
+                            x0 = min(x0, x)
+                            x1 = max(x1, x)
+                            y0 = min(y0, y)
+                            y1 = max(y1, y)
+                        }
+                    }
+                }
+                if (x1 < x0 || y1 < y0) fallback else {
+                    val visibleW = (x1 - x0 + stepX).toFloat() / width
+                    val visibleH = (y1 - y0 + stepY).toFloat() / height
+                    val side = min(visibleW, visibleH).coerceIn(0.32f, 0.96f)
+                    val centerX = (x0 + x1 + stepX) / (2f * width)
+                    val centerY = (y0 + y1 + stepY) / (2f * height)
+                    val left = (centerX - side / 2).coerceIn(0f, 1f - side)
+                    val top = (centerY - side / 2).coerceIn(0f, 1f - side)
+                    StickerCropArea(left, top, left + side, top + side)
+                }
+            } finally { bitmap.recycle() }
+        } catch (_: Exception) { fallback }
     }
 
     fun canUndo(file: File): Boolean =

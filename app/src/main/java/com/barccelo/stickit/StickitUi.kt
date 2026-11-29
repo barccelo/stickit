@@ -3,6 +3,7 @@ package com.barccelo.stickit
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.widget.ImageView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -33,6 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -1033,7 +1038,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
 
 @Composable
 fun ImportStickersDialog(count: Int, suggestedName: String,
-    packages: List<String>,
+    packages: List<String>, allowArtwork: Boolean = true,
     onDismiss: () -> Unit, onImport: (String, String, String, String, Boolean) -> Unit) {
     var name by remember { mutableStateOf(suggestedName) }
     var tags by remember { mutableStateOf("") }
@@ -1055,7 +1060,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
                     emojiDraft)
                 PackSelector(value = pack, packages = packages,
                     onChange = { pack = it })
-                if (count == 1) {
+                if (count == 1 && allowArtwork) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = editAfterImport,
                             onCheckedChange = { editAfterImport = it })
@@ -1079,6 +1084,24 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
 }
 
 @Composable
+private fun StickerTransparencyPattern(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val tile = 18.dp.toPx()
+        drawRect(Color(0xFF242731))
+        val columns = (size.width / tile).toInt() + 1
+        val rows = (size.height / tile).toInt() + 1
+        for (row in 0..rows) for (column in 0..columns) {
+            if ((row + column) % 2 == 0) {
+                drawRect(Color(0xFF353947),
+                    topLeft = Offset(column * tile, row * tile),
+                    size = Size(tile, tile))
+            }
+        }
+    }
+}
+
+/** Full-width artwork workspace: crop handles always match the actual square GIF canvas. */
+@Composable
 fun StickerArtworkDialog(file: File, hasUndo: Boolean,
     onDismiss: () -> Unit,
     onSave: (ArtworkEdits) -> Unit,
@@ -1086,81 +1109,135 @@ fun StickerArtworkDialog(file: File, hasUndo: Boolean,
 ) {
     var caption by remember(file.path) { mutableStateOf("") }
     var crop by remember(file.path) { mutableStateOf(StickerCropArea()) }
+    var lockedSquare by remember(file.path) { mutableStateOf(false) }
     var rotation by remember(file.path) { mutableIntStateOf(0) }
     var mirror by remember(file.path) { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Recortar y editar sticker") },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 550.dp)
-                .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Arrastra las esquinas o bordes para recortar. Mueve el área desde el centro.",
-                    color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
-                Box(Modifier.size(238.dp).clip(RoundedCornerShape(14.dp))
-                    .background(Light), contentAlignment = Alignment.Center) {
-                    StickerPreview(file,
-                        Modifier.fillMaxSize().graphicsLayer {
-                            scaleX = if (mirror) -1f else 1f
-                            rotationZ = rotation.toFloat()
-                        })
-                    AndroidView(
-                        factory = { ctx ->
-                            StickerCropView(ctx).apply {
-                                onCropChange = { crop = it }
-                            }
-                        },
-                        update = { it.setCrop(crop) },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+    Dialog(onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { crop = StickerCropArea() },
-                        shape = RoundedCornerShape(13.dp)) {
-                        Icon(Icons.Outlined.CropFree, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Restablecer", fontSize = 12.sp)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar editor")
                     }
-                    OutlinedButton(onClick = { rotation = (rotation + 90) % 360 },
-                        shape = RoundedCornerShape(13.dp)) {
-                        Icon(Icons.Outlined.RotateRight, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Girar", fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = { mirror = !mirror },
-                        shape = RoundedCornerShape(13.dp)) {
-                        Icon(Icons.Outlined.Flip, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Espejo", fontSize = 12.sp)
+                    Text("Editar sticker", modifier = Modifier.weight(1f),
+                        fontSize = 20.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Button(onClick = {
+                        onSave(ArtworkEdits(caption = caption, rotate = rotation,
+                            mirror = mirror, crop = crop))
+                    }, shape = RoundedCornerShape(14.dp)) {
+                        Text("Guardar")
                     }
                 }
-                OutlinedTextField(value = caption,
-                    onValueChange = { caption = it.take(100) },
-                    label = { Text("Añadir texto (opcional)") },
-                    maxLines = 2,
-                    shape = RoundedCornerShape(14.dp))
-                if (hasUndo) {
-                    TextButton(onClick = onUndo) {
-                        Text("Restaurar versión anterior")
+                Text("Arrastra las esquinas para recortar o mueve la selección desde el centro.",
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 4.dp),
+                    color = Secondary, fontSize = 12.sp, lineHeight = 17.sp)
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val previewSide = minOf(maxWidth, maxHeight)
+                    Box(Modifier.size(previewSide)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, Stroke, RoundedCornerShape(18.dp))) {
+                        // Show transparency as transparency, not as an artificial blue band.
+                        StickerTransparencyPattern(Modifier.fillMaxSize())
+                        StickerPreview(file,
+                            Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = if (mirror) -1f else 1f
+                                rotationZ = rotation.toFloat()
+                            })
+                        AndroidView(
+                            factory = { context ->
+                                StickerCropView(context).apply {
+                                    onCropChange = { crop = it }
+                                }
+                            },
+                            update = { view ->
+                                view.lockSquare = lockedSquare
+                                view.setCrop(crop)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
-                Text("El recorte se aplicará a toda la animación sin cambiar sus tiempos.",
-                    color = Secondary, fontSize = 11.sp, lineHeight = 16.sp,
-                    textAlign = TextAlign.Center)
+                Column(Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Formato de recorte", color = Secondary, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !lockedSquare,
+                            onClick = { lockedSquare = false },
+                            label = { Text("Libre") })
+                        FilterChip(selected = lockedSquare,
+                            onClick = {
+                                if (!lockedSquare) {
+                                    crop = if (crop == StickerCropArea())
+                                        StickerArtworkEditor.suggestSquareCrop(file)
+                                    else {
+                                        val side = minOf(crop.right - crop.left,
+                                            crop.bottom - crop.top)
+                                        val cx = (crop.left + crop.right) / 2f
+                                        val cy = (crop.top + crop.bottom) / 2f
+                                        StickerCropArea(cx - side / 2, cy - side / 2,
+                                            cx + side / 2, cy + side / 2)
+                                    }
+                                    lockedSquare = true
+                                }
+                            },
+                            label = { Text("1:1") })
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            crop = StickerCropArea()
+                            lockedSquare = false
+                            rotation = 0
+                            mirror = false
+                        }) { Text("Restablecer", fontSize = 12.sp) }
+                    }
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { rotation = (rotation + 90) % 360 },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(13.dp)) {
+                            Icon(Icons.Outlined.RotateRight, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Girar")
+                        }
+                        OutlinedButton(onClick = { mirror = !mirror },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(13.dp)) {
+                            Icon(Icons.Outlined.Flip, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Espejo")
+                        }
+                    }
+                    OutlinedTextField(value = caption,
+                        onValueChange = { caption = it.take(100) },
+                        label = { Text("Añadir texto (opcional)") },
+                        modifier = Modifier.fillMaxWidth(), maxLines = 2,
+                        shape = RoundedCornerShape(14.dp))
+                    if (hasUndo) {
+                        TextButton(onClick = onUndo) {
+                            Text("Restaurar versión anterior")
+                        }
+                    }
+                    Text("El recorte se aplica a toda la animación sin modificar sus tiempos.",
+                        modifier = Modifier.fillMaxWidth(), color = Secondary,
+                        fontSize = 11.sp, lineHeight = 16.sp,
+                        textAlign = TextAlign.Center)
+                }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                onSave(ArtworkEdits(
-                    caption = caption,
-                    rotate = rotation,
-                    mirror = mirror,
-                    crop = crop
-                ))
-            }) { Text("Guardar edición") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } })
+        }
+    }
 }
 
 @Composable

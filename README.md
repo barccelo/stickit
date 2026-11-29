@@ -5,12 +5,12 @@ Aplicación Android nativa de biblioteca personal de stickers para Samsung S25 U
 ## Funcionalidades
 
 - **Creación rápida:** imágenes, vídeos, GIF y WebP estáticos o animados.
-- **Importar desde WhatsApp:** en un sticker, pulsar **Compartir → Stickit** para importar un WebP suelto. También recibe varios archivos a través de «Compartir».
+- **Importar desde WhatsApp:** al pulsar **Compartir → Stickit**, aparece un diálogo transparente sobre WhatsApp; al guardar se cierra sin abrir la biblioteca. También admite varios archivos y ZIP a través de «Compartir».
 - **Paquetes descargados/exportados:** importación de archivos ZIP con WebP/GIF/PNG o carpetas seleccionadas desde el explorador de Android; se pueden renombrar y organizar los paquetes.
 - **Biblioteca inteligente:** etiquetas múltiples, búsqueda por nombres, etiquetas y paquetes; favoritos y recientes.
 - **Administración de paquetes:** crear, renombrar y ordenar paquetes, eliminar solo el paquete (moviendo los stickers a General) o eliminar también sus stickers.
 - **Selección múltiple:** pulsación prolongada sobre cualquier sticker; editar etiquetas, mover de paquete, marcar favoritos o eliminar varios.
-- **Edición visual:** añadir texto, ampliar/recortar, girar, reflejar, y deshacer la última edición de imagen. Se aplica a los fotogramas del GIF.
+- **Edición visual:** editor a pantalla completa, transparencia con cuadrícula, recorte libre o 1:1, texto, giro, espejo y deshacer. Se aplica a los fotogramas del GIF.
 - **Selector flotante:** activar/desactivar en Ajustes; se puede ocultar manteniendo pulsada la burbuja o desde su propia notificación. Al entrar en aplicaciones recientes, el servicio de accesibilidad opcional lo minimiza; el asa superior controla la altura y el botón de crear abre la importación rápida.
 - **Tema oscuro:** automático según el sistema, claro u oscuro, incluido el selector flotante.
 - **Respaldo local:** **Ajustes → Guardar respaldo** crea un ZIP con imágenes, GIF y originales retenidos, etiquetas, paquetes, favoritos e historial. **Restaurar respaldo** agrega los stickers faltantes y no borra la biblioteca actual.
