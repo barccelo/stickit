@@ -49,6 +49,48 @@ class StickerShortcutService : AccessibilityService() {
     private var lastChatPackage: String? = null
     private var lastChatObservedAt = 0L
     private val handoffHandler = Handler(Looper.getMainLooper())
+    // Android does not consistently broadcast Home/Recents to third-party
+    // overlays. Observe the already-authorized accessibility window state
+    // only while Stickit's picker is actually visible.
+    private val navigationHandler = Handler(Looper.getMainLooper())
+    private val homePackages = setOf(
+        "com.sec.android.app.launcher",
+        "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher",
+        "com.miui.home",
+        "com.huawei.android.launcher"
+    )
+    private val navigationWatchdog = object : Runnable {
+        override fun run() {
+            if (!::picker.isInitialized || !picker.isOpen) return
+            if (launcherIsForeground()) {
+                closeFloatingWindows()
+                return
+            }
+            navigationHandler.postDelayed(this, 250L)
+        }
+    }
+    private fun watchNavigation() {
+        navigationHandler.removeCallbacks(navigationWatchdog)
+        navigationHandler.postDelayed(navigationWatchdog, 200L)
+    }
+    private fun launcherIsForeground(): Boolean {
+        if (rootInActiveWindow?.packageName?.toString() in homePackages) return true
+        return try {
+            windows.any { window ->
+                window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    (window.isActive || window.isFocused) &&
+                    window.root?.packageName?.toString() in homePackages
+            }
+        } catch (_: Exception) { false }
+    }
+    private fun closeFloatingWindows() {
+        navigationHandler.removeCallbacks(navigationWatchdog)
+        picker.dismiss()
+        OverlayService.dismissOpenPicker()
+        lastChatPackage = null
+        shortcutArmed = true
+    }
     private var handoffSequence: Long? = null
     private var preparingSticker = false
 
@@ -246,15 +288,24 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     fun openPicker() {
-        if (::picker.isInitialized) picker.showPicker()
+        if (::picker.isInitialized) {
+            picker.showPicker()
+            watchNavigation()
+        }
     }
 
     fun togglePicker() {
         if (!::picker.isInitialized) return
-        if (picker.isOpen) picker.hidePicker() else picker.showPicker()
+        if (picker.isOpen) {
+            closePicker()
+        } else {
+            picker.showPicker()
+            watchNavigation()
+        }
     }
 
     fun closePicker() {
+        navigationHandler.removeCallbacks(navigationWatchdog)
         if (::picker.isInitialized) picker.hidePicker()
     }
 
@@ -290,19 +341,16 @@ class StickerShortcutService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             val target = event.packageName?.toString().orEmpty()
-            val currentTop = rootInActiveWindow?.packageName?.toString().orEmpty()
-            // Recents/overview is hosted by Samsung One UI Home or SystemUI.
-            // Hide the full picker instead of leaving it over task thumbnails.
-            val overviewHost = target in setOf(
-                "com.sec.android.app.launcher", "com.android.systemui",
-                "com.android.launcher3", "com.google.android.apps.nexuslauncher"
-            )
-            if (overviewHost || currentTop in setOf("com.sec.android.app.launcher",
-                    "com.android.launcher3", "com.google.android.apps.nexuslauncher")) {
-                picker.dismiss()
-                OverlayService.dismissOpenPicker()
-                lastChatPackage = null
-                shortcutArmed = true
+            val clazz = event.className?.toString().orEmpty()
+            // Home/Recents can be hosted by One UI Home or the launcher.
+            // Only treat SystemUI as overview if its class explicitly says
+            // Recents/Overview; generic SystemUI keyboard/notification events
+            // must not dismiss a still-active WhatsApp selector.
+            val overview = target == "com.android.systemui" &&
+                (clazz.contains("Recents", ignoreCase = true) ||
+                    clazz.contains("Overview", ignoreCase = true))
+            if (target in homePackages || launcherIsForeground() || overview) {
+                closeFloatingWindows()
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val top = rootInActiveWindow?.packageName
                 if (top != null && !ShortcutSettings.isAllowedApp(top) &&
@@ -310,7 +358,6 @@ class StickerShortcutService : AccessibilityService() {
                     target != "com.google.android.inputmethod.latin") {
                     picker.hideSuggestions()
                     shortcutArmed = true
-                    // Do not reuse a stale chat when switching to another app.
                     if (target != packageName &&
                         target != "com.google.android.inputmethod.latin") {
                         lastChatPackage = null
@@ -369,6 +416,7 @@ class StickerShortcutService : AccessibilityService() {
                 // showing a focusable overlay can move accessibility focus.
                 removeTypedSuffix(source, trigger, wordBoundary = true)
                 picker.showPicker()
+                watchNavigation()
             }
             return
         }
@@ -412,10 +460,12 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        navigationHandler.removeCallbacks(navigationWatchdog)
         if (::picker.isInitialized) picker.dismiss()
     }
 
     override fun onDestroy() {
+        navigationHandler.removeCallbacks(navigationWatchdog)
         handoffSequence?.let { StickerImeHandoff.cancel(it) }
         handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
