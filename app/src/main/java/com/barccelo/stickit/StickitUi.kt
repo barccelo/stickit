@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +17,7 @@ import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import java.io.File
+import kotlinx.coroutines.launch
 
 private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 private val Indigo: Color @Composable get() = MaterialTheme.colorScheme.primary
@@ -182,6 +183,9 @@ fun StickitHome(
     var tab by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("Todos") }
+    val filterScrollState = rememberScrollState()
+    val stickerGridState = rememberLazyGridState()
+    val uiScope = rememberCoroutineScope()
     var sortMenu by remember { mutableStateOf(false) }
     var importMenu by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
@@ -240,7 +244,20 @@ fun StickitHome(
                     ).forEach { (name, icon, index) ->
                         NavigationBarItem(
                             selected = tab == index,
-                            onClick = { tab = index; selected.clear() },
+                            onClick = {
+                                if (index == 0) {
+                                    // Library is also a "go to start" action, even
+                                    // if the library tab is already selected.
+                                    activeFilter = "Todos"
+                                    search = ""
+                                    uiScope.launch {
+                                        filterScrollState.scrollTo(0)
+                                        stickerGridState.scrollToItem(0)
+                                    }
+                                }
+                                tab = index
+                                selected.clear()
+                            },
                             icon = { Icon(icon, contentDescription = name) },
                             label = { Text(name, fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(
@@ -314,12 +331,29 @@ fun StickitHome(
                                     unfocusedBorderColor = Color.Transparent))
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        // Wrap the package filters into actual lines instead of
+                        // requiring sideways swipes. The strip stays compact:
+                        // swiping up within it reveals the next line.
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .verticalScroll(filterScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
                             filters.forEach { filter ->
                                 FilterChip(selected = activeFilter == filter,
-                                    onClick = { activeFilter = filter; selected.clear() },
-                                    label = { Text(filter.removePrefix("Paquete: "), fontSize = 12.sp) },
+                                    onClick = {
+                                        activeFilter = filter
+                                        selected.clear()
+                                        uiScope.launch { stickerGridState.scrollToItem(0) }
+                                    },
+                                    modifier = Modifier.widthIn(max = 230.dp),
+                                    label = {
+                                        Text(filter.removePrefix("Paquete: "),
+                                            fontSize = 12.sp, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis)
+                                    },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = Light, selectedLabelColor = Indigo),
                                     border = FilterChipDefaults.filterChipBorder(
@@ -394,6 +428,7 @@ fun StickitHome(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
+                            state = stickerGridState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
