@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Build
 import android.view.KeyEvent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.PixelFormat
 import android.graphics.drawable.AnimatedImageDrawable
@@ -49,6 +51,93 @@ class StickerFloatingPicker(
     private var backDispatcher: android.window.OnBackInvokedDispatcher? = null
     private var backCallback: android.window.OnBackInvokedCallback? = null
     private var sortPopupOpen = false
+    private var transitionCover: View? = null
+    private var transitionBitmap: Bitmap? = null
+
+    /**
+     * Keep the user's last sticker picker frame visually steady while
+     * Android briefly swaps Gboard -> Stickit -> Gboard.
+     *
+     * Only Stickit's OWN view is drawn into RAM. No screen capture, no access
+     * to Gboard content, no screenshots of WhatsApp and no new permissions.
+     * The cover is a non-focusable, non-touchable accessibility overlay,
+     * placed before the focusable picker is removed.
+     */
+    fun freezeDuringHandoff(keyboardHeightDp: Int): Boolean {
+        if (transitionCover != null) return true
+        val source = picker ?: suggestions ?: return false
+        val sourceParams = if (source === picker) pickerParams else suggestionParams
+        val width = source.width
+        val height = source.height
+        if (width <= 0 || height <= 0) return false
+
+        var bitmap: Bitmap? = null
+        var cover: View? = null
+        try {
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            source.draw(Canvas(bitmap))
+
+            val maskHeight = maxOf(dp(keyboardHeightDp), height,
+                if (source === suggestions)
+                    height + (sourceParams?.y ?: 0).coerceAtLeast(0)
+                else height)
+                .coerceAtMost(context.resources.displayMetrics.heightPixels)
+            val root = FrameLayout(context).apply {
+                // An opaque base masks both the old IME disappearing and the
+                // new one appearing. The frozen picker sits in front.
+                setBackgroundColor(panelBg)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val screenshot = ImageView(context).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_XY
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val position = FrameLayout.LayoutParams(width, height,
+                if (source === suggestions)
+                    Gravity.BOTTOM or Gravity.START
+                else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            if (source === suggestions) {
+                position.leftMargin = (sourceParams?.x ?: 0).coerceAtLeast(0)
+                position.bottomMargin = (sourceParams?.y ?: 0).coerceAtLeast(0)
+            }
+            root.addView(screenshot, position)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                maskHeight,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            }
+            windows.addView(root, params)
+            cover = root
+            transitionCover = root
+            transitionBitmap = bitmap
+            // The original touchable picker must release the input focus.
+            hidePicker()
+            hideSuggestions()
+            return true
+        } catch (_: Exception) {
+            cover?.let { try { windows.removeView(it) } catch (_: Exception) {} }
+            bitmap?.recycle()
+            return false
+        }
+    }
+
+    /** Called only after the previous keyboard is back or a failure/timeout. */
+    fun releaseHandoffCover() {
+        transitionCover?.let {
+            try { windows.removeView(it) } catch (_: Exception) {}
+        }
+        transitionCover = null
+        transitionBitmap?.recycle()
+        transitionBitmap = null
+    }
 
     val isOpen: Boolean get() = picker != null
 
@@ -92,6 +181,7 @@ class StickerFloatingPicker(
     }
 
     fun showPicker() {
+        releaseHandoffCover()
         hideSuggestions()
         if (picker != null) return
         val root = object : LinearLayout(context) {
@@ -549,12 +639,22 @@ class StickerFloatingPicker(
             val acceptedForHandoff = !sentWithCurrentIme &&
                 StickerShortcutService.active()?.sendFromFloatingSticker(sticker) == true
 
-            // Close the popup BEFORE accessibility switches to our one-shot
-            // IME, which commits the original WebP and immediately restores
-            // the user's current Gboard/Samsung keyboard.
+            if (acceptedForHandoff) {
+                // Keep a frozen picture of the picker until the IME handoff
+                // finishes; the real picker is released immediately so the
+                // WhatsApp editor can regain input focus.
+                val held = StickerShortcutService.active()
+                    ?.retainPickerAppearance(this) == true
+                if (!held) {
+                    hidePicker()
+                    hideSuggestions()
+                }
+                return
+            }
+
             hidePicker()
             hideSuggestions()
-            if (sentWithCurrentIme || acceptedForHandoff) return
+            if (sentWithCurrentIme) return
 
             ClipboardBridge.copyGif(context, store.stickerFile(sticker))
             store.markUsed(sticker)
@@ -686,5 +786,6 @@ class StickerFloatingPicker(
     fun dismiss() {
         hidePicker()
         hideSuggestions()
+        releaseHandoffCover()
     }
 }

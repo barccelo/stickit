@@ -222,3 +222,11 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - Los GIF más largos que 10 s o demasiado grandes para un sticker nunca se recortan: se intenta `image/gif` vía `commitContent`, que podría mostrar opciones de envío en WhatsApp. Si WhatsApp rechaza el contenido, persiste la copia GIF como recuperación.
 - El teclado momentáneo mantiene la altura aproximada del teclado previo en vez de reducirse a 1 píxel, lo cual evita el salto abrupto de la pantalla. Se acorta el intervalo de restauración después del envío; Android aún puede redibujar el IME.
 - Al borrar un sticker se eliminan las copias WebP temporales, no solo los GIF originales.
+
+## Stickit 0.6.6 — transición de teclado cubierta sin capturas de pantalla
+
+- **El parpadeo procede de Android**: alternar dos métodos de entrada implica cerrar y abrir superficies de teclado. Reducir la altura del IME no elimina el destello.
+- Se añade una **capa visual congelada**: al tocar un sticker con el teclado habitual activo, se dibuja únicamente la vista propia del selector de Stickit en un bitmap efímero en memoria. Un overlay no interactivo mantiene exactamente ese último fotograma mientras se oculta el selector real y se cambia temporalmente Gboard → Stickit → Gboard para llamar a `commitContent`.
+- La capa usa `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` y no captura el teclado, WhatsApp, conversaciones ni pantalla: cero permisos nuevos, cero archivos guardados. Se retira aproximadamente 280 ms después de que Android vuelve al teclado anterior (y también ante fallos o por temporizador).
+- Se aplica tanto a STK como a sugerencias por etiquetas/emojis, preservando el envío automático ya comprobado. Los GIF importados siguen utilizando el WebP preparado en 0.6.5.
+- Esto **oculta la transición detrás del panel congelado**, no impide a Android cambiar de IME. Según One UI, todavía podría haber un cambio visual al retirar la capa, pero no debería mostrarse el teclado intermedio parpadeando.
