@@ -95,6 +95,17 @@ class StickerFloatingPicker(
         hideSuggestions()
         if (picker != null) return
         val root = object : LinearLayout(context) {
+            // Back must be handled by the window even when a child has focus.
+            // In particular the search EditText may otherwise consume Back
+            // merely to hide the keyboard and leave this overlay on screen.
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) hidePicker()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
                     !sortPopupOpen) {
@@ -228,7 +239,15 @@ class StickerFloatingPicker(
             }
         }
 
-        val search = EditText(context).apply {
+        val search = object : EditText(context) {
+            override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) hidePicker()
+                    return true
+                }
+                return super.onKeyPreIme(keyCode, event)
+            }
+        }.apply {
             hint = "Buscar por nombre, etiqueta, emoji o paquete"
             textSize = 14f
             setSingleLine(true)
@@ -475,14 +494,14 @@ class StickerFloatingPicker(
                             hidePicker()
                         }
                         dispatcher.registerOnBackInvokedCallback(
-                            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                            android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
                             callback
                         )
                         backDispatcher = dispatcher
                         backCallback = callback
                     }
                 } catch (_: Exception) {
-                    // Physical back key still closes the overlay.
+                    // dispatchKeyEvent/onKeyPreIme handle legacy Back events.
                 }
             }
         } catch (_: Exception) {
