@@ -51,7 +51,18 @@ object WebpStickerHeader {
         return size.takeIf { it.width in 1..4096 && it.height in 1..4096 }
     }
 
-    fun canSendAsSticker(firstBytes: ByteArray, byteCount: Long): Boolean =
-        byteCount in 30L..500_000L &&
-            canvasSize(firstBytes) == Size(512, 512)
+    fun canSendAsSticker(firstBytes: ByteArray, byteCount: Long): Boolean {
+        val dimensions = canvasSize(firstBytes) ?: return false
+        if (dimensions != Size(512, 512)) return false
+        // Extended WebP VP8X animation flag is bit 1 of the flags byte at
+        // offset 20. Simple VP8 and VP8L frames are always static.
+        val animated = firstBytes.size >= 21 &&
+            firstBytes[12] == 'V'.code.toByte() &&
+            firstBytes[13] == 'P'.code.toByte() &&
+            firstBytes[14] == '8'.code.toByte() &&
+            firstBytes[15] == 'X'.code.toByte() &&
+            ((firstBytes[20].toInt() and 0x02) != 0)
+        val limit = if (animated) 500_000L else 100_000L
+        return byteCount in 30L..limit
+    }
 }

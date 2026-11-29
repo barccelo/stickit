@@ -239,3 +239,5 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - Los medios estáticos nuevos conservan un indicador `.still` independiente del GIF para generar un WebP realmente estático, sin depender de que dos fotogramas GIF idénticos se decodifiquen perfectamente. Al borrar la imagen o fallar la importación se elimina también ese indicador.
 - Cinco pruebas unitarias nuevas para WebP extendido, con pérdida, sin pérdida, dimensiones incompatibles y encabezados dañados.
 - Se conserva el envío automático al chat y la restauración del teclado habitual. Los GIF más largos que los límites de sticker de WhatsApp continúan enviándose mediante `commitContent(image/gif)` cuando WhatsApp lo admita; no se recortan.
+
+- **Ajuste adicional:** WhatsApp distingue WebP estático (máximo 100 KB) de animado (máximo 500 KB); el analizador VP8X comprueba el indicador de animación. Se corrige el error previo que dejaba pasar imágenes estáticas de más de 100 KB y se añaden niveles de compresión para que puedan enviarse sin pasos manuales. Requisitos contrastados con la documentación oficial de WhatsApp.

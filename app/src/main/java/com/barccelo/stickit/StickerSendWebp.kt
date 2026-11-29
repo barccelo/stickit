@@ -103,7 +103,9 @@ internal object StickerSendWebp {
                 try {
                     val square = square(bitmap)
                     try {
-                        for (quality in listOf(85, 65, 40)) {
+                        // WhatsApp limits static stickers to 100 KB, not
+                        // the 500 KB allowed for animated WebPs.
+                        for (quality in listOf(85, 65, 45, 25, 12)) {
                             temporary.delete()
                             temporary.outputStream().use { stream ->
                                 check(square.compress(Bitmap.CompressFormat.WEBP_LOSSY,

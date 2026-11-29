@@ -22,7 +22,13 @@ class WebpStickerHeaderTest {
         h[28] = 0x01
         assertEquals(WebpStickerHeader.Size(512, 512),
             WebpStickerHeader.canvasSize(h))
+        // Static WebPs have a stricter 100 KB WhatsApp limit.
         assertTrue(WebpStickerHeader.canSendAsSticker(h, 100_000))
+        assertFalse(WebpStickerHeader.canSendAsSticker(h, 100_001))
+        // A VP8X animation has a 500 KB allowance.
+        h[20] = 0x02
+        assertTrue(WebpStickerHeader.canSendAsSticker(h, 450_000))
+        assertTrue(WebpStickerHeader.canSendAsSticker(h, 500_000))
         assertFalse(WebpStickerHeader.canSendAsSticker(h, 500_001))
     }
 
