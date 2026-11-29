@@ -177,7 +177,7 @@ class StickerFloatingPicker(
             try { windows.updateViewLayout(root, params) } catch (_: Exception) {}
         }
         var showQuickCreation: (() -> Unit)? = null
-        action("⊕", "Abrir opciones de creación") { showQuickCreation?.invoke() }
+        action("+", "Abrir opciones de creación") { showQuickCreation?.invoke() }
         header.addView(expandButton, LinearLayout.LayoutParams(dp(42), dp(38)))
         expandButton.setOnClickListener { setExpanded(!expanded) }
         action("×", "Cerrar selector") { hidePicker() }

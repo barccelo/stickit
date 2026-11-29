@@ -32,6 +32,13 @@ class StickerCropView(context: Context) : View(context) {
     var crop: StickerCropArea = StickerCropArea()
         private set
     var onCropChange: ((StickerCropArea) -> Unit)? = null
+    var lockSquare: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
 
     private val density = resources.displayMetrics.density
     private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -86,8 +93,11 @@ class StickerCropView(context: Context) : View(context) {
         }
         val mx = (x0 + x1) / 2f
         val my = (y0 + y1) / 2f
-        for ((x, y) in listOf(x0 to y0, mx to y0, x1 to y0,
-            x0 to my, x1 to my, x0 to y1, mx to y1, x1 to y1)) {
+        val handles = if (lockSquare)
+            listOf(x0 to y0, x1 to y0, x0 to y1, x1 to y1)
+        else listOf(x0 to y0, mx to y0, x1 to y0,
+            x0 to my, x1 to my, x0 to y1, mx to y1, x1 to y1)
+        for ((x, y) in handles) {
             val radius = 5.7f * density
             canvas.drawCircle(x, y, radius, handle)
             canvas.drawCircle(x, y, radius, handleOutline)
@@ -112,16 +122,19 @@ class StickerCropView(context: Context) : View(context) {
                 lastX = event.x / w
                 lastY = event.y / h
                 val thresholdPx = 24f * density
-                val coordinates = listOf(
+                val corners = listOf(
                     Triple(crop.left, crop.top, leftBit or topBit),
-                    Triple((crop.left + crop.right) / 2, crop.top, topBit),
                     Triple(crop.right, crop.top, rightBit or topBit),
-                    Triple(crop.left, (crop.top + crop.bottom) / 2, leftBit),
-                    Triple(crop.right, (crop.top + crop.bottom) / 2, rightBit),
                     Triple(crop.left, crop.bottom, leftBit or bottomBit),
-                    Triple((crop.left + crop.right) / 2, crop.bottom, bottomBit),
                     Triple(crop.right, crop.bottom, rightBit or bottomBit)
                 )
+                val edges = listOf(
+                    Triple((crop.left + crop.right) / 2, crop.top, topBit),
+                    Triple(crop.left, (crop.top + crop.bottom) / 2, leftBit),
+                    Triple(crop.right, (crop.top + crop.bottom) / 2, rightBit),
+                    Triple((crop.left + crop.right) / 2, crop.bottom, bottomBit)
+                )
+                val coordinates = if (lockSquare) corners else corners + edges
                 val nearest = coordinates.minByOrNull { (x, y, _) ->
                     hypot((event.x - x * w).toDouble(),
                         (event.y - y * h).toDouble())
@@ -150,6 +163,26 @@ class StickerCropView(context: Context) : View(context) {
                     val ty = dy.coerceIn(-crop.top, 1f - crop.bottom)
                     crop.copy(left = crop.left + tx, right = crop.right + tx,
                         top = crop.top + ty, bottom = crop.bottom + ty)
+                } else if (lockSquare) {
+                    // Keep an actual 1:1 selection when dragging any corner.
+                    // The opposite corner remains anchored.
+                    val fromLeft = dragMode and leftBit != 0
+                    val fromTop = dragMode and topBit != 0
+                    val anchorX = if (fromLeft) crop.right else crop.left
+                    val anchorY = if (fromTop) crop.bottom else crop.top
+                    val deltaX = if (fromLeft) -dx else dx
+                    val deltaY = if (fromTop) -dy else dy
+                    val expansion = if (abs(dx) >= abs(dy)) deltaX else deltaY
+                    val limitX = if (fromLeft) anchorX else 1f - anchorX
+                    val limitY = if (fromTop) anchorY else 1f - anchorY
+                    val side = (crop.right - crop.left + expansion)
+                        .coerceIn(minCrop, min(limitX, limitY).coerceAtLeast(minCrop))
+                    StickerCropArea(
+                        left = if (fromLeft) anchorX - side else anchorX,
+                        right = if (fromLeft) anchorX else anchorX + side,
+                        top = if (fromTop) anchorY - side else anchorY,
+                        bottom = if (fromTop) anchorY else anchorY + side
+                    )
                 } else {
                     crop.copy(
                         left = if (dragMode and leftBit != 0)
