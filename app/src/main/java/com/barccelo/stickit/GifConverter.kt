@@ -96,6 +96,11 @@ object GifConverter {
                 imageToGif(context, uri, destination)
             }
             validate(destination)
+            // The existing import task already runs off the UI thread.
+            // Cache sticker-compatible WebP without altering the GIF.
+            // Conversion failure never cancels a valid imported file.
+            try { StickerSendWebp.prepare(context, destination) }
+            catch (_: Exception) { }
             return destination
         } catch (error: Exception) {
             destination.delete()

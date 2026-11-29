@@ -214,3 +214,11 @@ Esta versión incluye la importación de GIF sin recodificar, la exportación H.
 ### Selector flotante con el chat detrás
 
 El selector flotante es una ventana que puede tener el foco mientras el usuario busca un sticker. El servicio ahora examina las **ventanas interactivas visibles** para comprobar que WhatsApp sigue debajo del selector, sin exigir que el usuario haya escrito algo en los últimos cuatro segundos. Esto permite buscar stickers con calma y entregar el contenido a la misma conversación después de ocultar el panel. Se deshabilita el traspaso cuando el chat ya no está presente.
+
+## Stickit 0.6.5 — GIF e imágenes estáticas con envío automático y menos parpadeo
+
+- El puente de teclado ya no exige que el elemento tenga un WebP original. Todo GIF importado o imagen estática puede intentar enviarse con `commitContent` directamente al chat actual, sin intervención del portapapeles.
+- La dependencia WebP existente también tiene `WebPAnimEncoder`. Se utiliza para preparar una copia `.send.webp` de 512×512 a partir de GIFs importados, manteniendo los originales intactos. Las imágenes estáticas y los GIF con dos cuadros idénticos se convierten a WebP estático. Las animaciones respetan la duración completa hasta el máximo de sticker de WhatsApp (10 s), las transparencias y el bucle. Se prueban tres niveles de compresión para ajustarse a 500 KB. Los elementos antiguos se preparan en segundo plano la primera vez que se envían.
+- Los GIF más largos que 10 s o demasiado grandes para un sticker nunca se recortan: se intenta `image/gif` vía `commitContent`, que podría mostrar opciones de envío en WhatsApp. Si WhatsApp rechaza el contenido, persiste la copia GIF como recuperación.
+- El teclado momentáneo mantiene la altura aproximada del teclado previo en vez de reducirse a 1 píxel, lo cual evita el salto abrupto de la pantalla. Se acorta el intervalo de restauración después del envío; Android aún puede redibujar el IME.
+- Al borrar un sticker se eliminan las copias WebP temporales, no solo los GIF originales.

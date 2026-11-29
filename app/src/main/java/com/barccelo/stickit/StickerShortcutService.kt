@@ -3,6 +3,7 @@ package com.barccelo.stickit
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -49,6 +50,7 @@ class StickerShortcutService : AccessibilityService() {
     private var lastChatObservedAt = 0L
     private val handoffHandler = Handler(Looper.getMainLooper())
     private var handoffSequence: Long? = null
+    private var preparingSticker = false
 
     /**
      * The overlay may own accessibility focus after the picker opens.
@@ -73,9 +75,10 @@ class StickerShortcutService : AccessibilityService() {
      */
     fun sendFromFloatingSticker(sticker: Sticker): Boolean {
         if (!::store.isInitialized) return false
-        val source = File(File(filesDir, "stickers"),
-            "${File(sticker.fileName).nameWithoutExtension}.source.webp")
-        if (!source.isFile) return false
+        // A GIF or static-image import may not have .source.webp.
+        // The one-tap IME path must work for every retained GIF.
+        val file = store.stickerFile(sticker)
+        if (!file.isFile) return false
 
         val target = currentChatPackage() ?: return false
         val sinceChat = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
@@ -100,8 +103,51 @@ class StickerShortcutService : AccessibilityService() {
             return false
         }
         if (previous == ourMethod.id) return false
-        val request = StickerImeHandoff.start(sticker.id, target, previous)
-            ?: return false
+        // Native WebP stickers are ready immediately. For imported GIFs
+        // prepare a separate animated/static WebP first, on a worker.
+        // Old library items are prepared on first use, not on the UI thread.
+        if (StickerSendWebp.ready(file) == null) {
+            if (preparingSticker) return false
+            preparingSticker = true
+            Thread({
+                try { StickerSendWebp.prepare(this, file) }
+                catch (_: Exception) { }
+                handoffHandler.post {
+                    preparingSticker = false
+                    val selected = Settings.Secure.getString(contentResolver,
+                        Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+                    if (selected == previous && isChatWindowPresent(target)) {
+                        if (!beginHandoff(sticker.id, target, previous, ourMethod.id)) {
+                            copyFallbackSticker(sticker.id, "No se pudo iniciar el envío")
+                        }
+                    } else {
+                        copyFallbackSticker(sticker.id, "Cambió la conversación o el teclado")
+                    }
+                }
+            }, "Stickit-Webp-Prepare").start()
+            return true
+        }
+        return beginHandoff(sticker.id, target, previous, ourMethod.id)
+    }
+
+    /** Maintain the current keyboard height so WhatsApp does not jump. */
+    private fun keyboardHeightDp(): Int {
+        return try {
+            val rect = Rect()
+            windows.firstOrNull {
+                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            }?.getBoundsInScreen(rect)
+            if (rect.height() > 0)
+                (rect.height() / resources.displayMetrics.density).toInt()
+                    .coerceIn(180, 430)
+            else 270
+        } catch (_: Exception) { 270 }
+    }
+
+    private fun beginHandoff(id: Long, target: String,
+        previous: String, ourId: String): Boolean {
+        val request = StickerImeHandoff.start(
+            id, target, previous, keyboardHeightDp()) ?: return false
         handoffSequence = request.token
 
         // The picker closes synchronously after this returns. Wait until the
@@ -116,14 +162,14 @@ class StickerShortcutService : AccessibilityService() {
                 return@postDelayed
             }
             val changed = try {
-                softKeyboardController.switchToInputMethod(ourMethod.id)
+                softKeyboardController.switchToInputMethod(ourId)
             } catch (_: Exception) {
                 false
             }
             if (!changed) {
                 failTemporarySend(request, "No se pudo activar el puente Stickit")
             }
-        }, 90L)
+        }, 75L)
 
         // A lost focus or an IME restart must never leave Stickit selected.
         handoffHandler.postDelayed({
@@ -135,7 +181,7 @@ class StickerShortcutService : AccessibilityService() {
             }
             val selected = Settings.Secure.getString(contentResolver,
                 Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-            if (selected == ourMethod.id) {
+            if (selected == ourId) {
                 try { softKeyboardController.switchToInputMethod(previous) }
                 catch (_: Exception) {}
             }

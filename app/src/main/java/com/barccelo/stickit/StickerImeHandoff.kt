@@ -18,6 +18,7 @@ internal object StickerImeHandoff {
         val stickerId: Long,
         val targetPackage: String,
         val returnImeId: String,
+        val keyboardHeightDp: Int,
         val createdAtMs: Long
     )
 
@@ -26,11 +27,13 @@ internal object StickerImeHandoff {
     private var pending: Request? = null
 
     @Synchronized
-    fun start(stickerId: Long, targetPackage: String, returnImeId: String): Request? {
+    fun start(stickerId: Long, targetPackage: String, returnImeId: String,
+        keyboardHeightDp: Int): Request? {
         if (peek() != null) return null
         if (stickerId < 0 || returnImeId.isBlank() ||
             targetPackage !in setOf("com.whatsapp", "com.whatsapp.w4b")) return null
         return Request(++serial, stickerId, targetPackage, returnImeId,
+            keyboardHeightDp.coerceIn(180, 430),
             SystemClock.elapsedRealtime()).also { pending = it }
     }
 

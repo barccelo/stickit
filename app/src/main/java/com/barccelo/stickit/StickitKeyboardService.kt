@@ -50,6 +50,7 @@ class StickitKeyboardService : InputMethodService() {
     private val handoffHandler = Handler(Looper.getMainLooper())
     private var handoffScheduledToken: Long? = null
     private var usingTinyHandoffView = false
+    private var handoffViewHeightDp: Int? = null
     private var entries: List<Sticker> = emptyList()
     private var filtered: List<Sticker> = emptyList()
     private var query = ""
@@ -95,13 +96,17 @@ class StickitKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
-        if (StickerImeHandoff.peek() != null) {
-            // The user continues using Gboard. Do not show Stickit's separate
-            // keyboard just to deliver one animated sticker.
+        val temporaryHeight = StickerImeHandoff.peek()?.keyboardHeightDp
+            ?: handoffViewHeightDp
+        if (temporaryHeight != null) {
+            // Avoid the original 1px keyboard collapse during the brief IME
+            // handoff. Android may still visibly redraw the keyboard.
             usingTinyHandoffView = true
+            val pixels = dp(temporaryHeight)
             return FrameLayout(this).apply {
-                layoutParams = ViewGroup.LayoutParams(-1, dp(1))
-                minimumHeight = dp(1)
+                layoutParams = ViewGroup.LayoutParams(-1, pixels)
+                minimumHeight = pixels
+                setBackgroundColor(Color.TRANSPARENT)
             }
         }
         usingTinyHandoffView = false
@@ -239,7 +244,7 @@ class StickitKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         activeService = this
-        if (schedulePendingHandoff(info)) return
+        if (schedulePendingHandoff(info) || handoffViewHeightDp != null) return
         if (usingTinyHandoffView) {
             usingTinyHandoffView = false
             setInputView(createFullKeyboardView())
@@ -253,12 +258,13 @@ class StickitKeyboardService : InputMethodService() {
      */
     private fun schedulePendingHandoff(info: EditorInfo?): Boolean {
         val request = StickerImeHandoff.peek() ?: return false
+        handoffViewHeightDp = request.keyboardHeightDp
         if (info?.packageName != request.targetPackage) return true
         if (handoffScheduledToken != request.token) {
             handoffScheduledToken = request.token
             handoffHandler.postDelayed({
                 runPendingHandoff(request.token, 0)
-            }, 45L)
+            }, 10L)
         }
         return true
     }
@@ -279,7 +285,7 @@ class StickitKeyboardService : InputMethodService() {
             store.all().firstOrNull { it.id == claimed.stickerId }
         } catch (_: Exception) { null }
         val delivered = sticker?.let {
-            try { commitSticker(it, floating = true, webpOnly = true) }
+            try { commitSticker(it, floating = true) }
             catch (_: Exception) { false }
         } == true
         if (!delivered) {
@@ -292,7 +298,7 @@ class StickitKeyboardService : InputMethodService() {
                     Toast.LENGTH_LONG).show()
             } catch (_: Exception) { }
         }
-        handoffHandler.postDelayed({ returnToPreviousKeyboard(claimed.returnImeId) }, 130L)
+        handoffHandler.postDelayed({ returnToPreviousKeyboard(claimed.returnImeId) }, 55L)
     }
 
     private fun returnToPreviousKeyboard(previousId: String) {
@@ -309,6 +315,8 @@ class StickitKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        handoffViewHeightDp = null
+        handoffScheduledToken = null
         if (activeService === this) activeService = null
         super.onFinishInput()
     }
@@ -345,15 +353,15 @@ class StickitKeyboardService : InputMethodService() {
         }
     }
 
-    private fun commitSticker(sticker: Sticker, floating: Boolean,
-        webpOnly: Boolean = false): Boolean {
+    private fun commitSticker(sticker: Sticker, floating: Boolean): Boolean {
         val connection = currentInputConnection ?: return false
         val editor = currentInputEditorInfo ?: return false
         val packageName = editor.packageName.orEmpty()
         if (packageName == this.packageName || packageName.isBlank()) return false
         val gif = store.stickerFile(sticker)
-        val originalWebp = File(gif.parentFile,
-            "${gif.nameWithoutExtension}.source.webp")
+        // Original WhatsApp stickers use .source.webp; GIF and static image
+        // imports use the losslessly retained source plus .send.webp cache.
+        val originalWebp = StickerSendWebp.ready(gif)
         val whatsapp = packageName == "com.whatsapp" ||
             packageName == "com.whatsapp.w4b"
         val supported = editor.contentMimeTypes.orEmpty()
@@ -362,15 +370,16 @@ class StickitKeyboardService : InputMethodService() {
             supported.any { ClipDescription.compareMimeTypes(type, it) }
 
         val options = mutableListOf<Pair<File, String>>()
-        if (originalWebp.isFile && whatsapp) {
+        if (originalWebp != null && originalWebp.isFile && whatsapp) {
             // Private WhatsApp rich-content sticker MIME. This MIME is
             // intentionally tried before generic image/webp or image/gif.
             options.add(originalWebp to "image/webp.wasticker")
         }
-        if (originalWebp.isFile && !whatsapp && accepts("image/webp")) {
+        if (originalWebp != null && originalWebp.isFile &&
+            !whatsapp && accepts("image/webp")) {
             options.add(originalWebp to "image/webp")
         }
-        if (!webpOnly && gif.isFile && (whatsapp || accepts("image/gif"))) {
+        if (gif.isFile && (whatsapp || accepts("image/gif"))) {
             options.add(gif to "image/gif")
         }
 

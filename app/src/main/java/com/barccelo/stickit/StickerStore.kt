@@ -280,6 +280,8 @@ class StickerStore(private val appContext: Context) :
             val base = File(sticker.fileName).nameWithoutExtension
             File(folder, "${base}.source.gif").delete()
             File(folder, "${base}.source.webp").delete()
+            File(folder, "${base}.send.webp").delete()
+            File(folder, "${base}.sending.pending.webp").delete()
             File(folder, "${base}.whatsapp.mp4").delete()
             File(folder, "${base}.unedited.gif").delete()
         }
@@ -313,6 +315,8 @@ class StickerStore(private val appContext: Context) :
         val base = File(sticker.fileName).nameWithoutExtension
         File(folder, "${base}.source.gif").delete()
         File(folder, "${base}.source.webp").delete()
+        File(folder, "${base}.send.webp").delete()
+        File(folder, "${base}.sending.pending.webp").delete()
         File(folder, "${base}.whatsapp.mp4").delete()
         File(folder, "${base}.unedited.gif").delete()
     }
