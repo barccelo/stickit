@@ -1072,7 +1072,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
                                 color = Secondary, fontSize = 11.sp)
                         }
                     }
-                } else Text("Se utilizará el nombre de cada archivo.",
+                } else if (count > 1) Text("Se utilizará el nombre de cada archivo.",
                     color = Secondary, fontSize = 12.sp)
             }
         },
