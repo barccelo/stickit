@@ -28,6 +28,8 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -868,6 +870,8 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
     placeholder: String, draftState: MutableState<String>) {
     var draft by draftState
     var emojiPickerOpen by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val chips = tokens.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     fun commit() {
         val additions = draft.split(",").map { it.trim() }
@@ -903,7 +907,15 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
                 placeholder = { Text(placeholder, fontSize = 11.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { commit() }),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (draft.isBlank()) {
+                        // Empty Enter acts as OK without changing saved capsules.
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    } else {
+                        commit()
+                    }
+                }),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(13.dp))
             if (title.contains("emoji", ignoreCase = true)) {
