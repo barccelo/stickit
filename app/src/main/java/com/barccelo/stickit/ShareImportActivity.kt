@@ -172,16 +172,19 @@ class ShareImportActivity : ComponentActivity() {
         }
     }
 
-    private fun isZip(uri: Uri): Boolean = try {
-        contentResolver.openInputStream(uri)?.use { input ->
-            val header = ByteArray(4)
-            if (input.read(header) == 4 && header[0] == 80.toByte() &&
-                header[1] == 75.toByte() && header[2] == 3.toByte() &&
-                header[3] == 4.toByte()) return true
+    private fun isZip(uri: Uri): Boolean {
+        return try {
+            val hasZipHeader = contentResolver.openInputStream(uri)?.use { input ->
+                val header = ByteArray(4)
+                input.read(header) == 4 && header[0] == 80.toByte() &&
+                    header[1] == 75.toByte() && header[2] == 3.toByte() &&
+                    header[3] == 4.toByte()
+            } ?: false
+            hasZipHeader || contentResolver.getType(uri).orEmpty()
+                .contains("zip", ignoreCase = true)
+        } catch (_: Exception) {
+            contentResolver.getType(uri).orEmpty().contains("zip", ignoreCase = true)
         }
-        contentResolver.getType(uri).orEmpty().contains("zip", ignoreCase = true)
-    } catch (_: Exception) {
-        contentResolver.getType(uri).orEmpty().contains("zip", ignoreCase = true)
     }
 
     private fun fileName(uri: Uri): String {
