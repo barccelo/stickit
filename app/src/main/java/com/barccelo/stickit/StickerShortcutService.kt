@@ -51,68 +51,6 @@ class StickerShortcutService : AccessibilityService() {
     private val handoffHandler = Handler(Looper.getMainLooper())
     private var handoffSequence: Long? = null
     private var preparingSticker = false
-    private var visualPicker: WeakReference<StickerFloatingPicker>? = null
-    private var visualReleaseScheduled = false
-
-    /**
-     * Called by whichever picker actually received the user's tap (the
-     * accessibility panel or the bubble panel). The frozen copy belongs to
-     * that picker, so we must release the correct overlay after the swap.
-     */
-    fun retainPickerAppearance(origin: StickerFloatingPicker): Boolean {
-        val held = origin.freezeDuringHandoff(keyboardHeightDp())
-        if (held) {
-            visualPicker = WeakReference(origin)
-            // Cached originals normally switch immediately; older GIFs may
-            // still need background conversion. Never trap a frozen overlay
-            // over WhatsApp indefinitely while encoding an older GIF.
-            handoffHandler.postDelayed({
-                if (handoffSequence == null && preparingSticker) {
-                    releasePickerAppearance()
-                }
-            }, 1_000L)
-        }
-        return held
-    }
-
-    private fun releasePickerAppearance() {
-        visualPicker?.get()?.releaseHandoffCover()
-        visualPicker = null
-        visualReleaseScheduled = false
-    }
-
-    /**
-     * The IME calls this after requesting the return to Gboard/Samsung.
-     * The previous keyboard ID may change before it draws its first frame,
-     * so hold the cover briefly AFTER Android reports that switch.
-     */
-    fun onKeyboardReturnRequested(token: Long, previousId: String) {
-        if (handoffSequence != token || visualReleaseScheduled) return
-        visualReleaseScheduled = true
-        fun check(tries: Int) {
-            if (handoffSequence != token) {
-                releasePickerAppearance()
-                return
-            }
-            val selected = Settings.Secure.getString(contentResolver,
-                Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-            if (selected == previousId) {
-                handoffHandler.postDelayed({
-                    if (handoffSequence == token) {
-                        releasePickerAppearance()
-                        handoffSequence = null
-                    }
-                }, 280L)
-            } else if (tries < 15) {
-                handoffHandler.postDelayed({ check(tries + 1) }, 75L)
-            } else {
-                // The existing watchdog still restores the old IME if needed.
-                releasePickerAppearance()
-                visualReleaseScheduled = false
-            }
-        }
-        handoffHandler.postDelayed({ check(0) }, 70L)
-    }
 
     /**
      * The overlay may own accessibility focus after the picker opens.
@@ -181,11 +119,9 @@ class StickerShortcutService : AccessibilityService() {
                     if (selected == previous && isChatWindowPresent(target)) {
                         if (!beginHandoff(sticker.id, target, previous, ourMethod.id)) {
                             copyFallbackSticker(sticker.id, "No se pudo iniciar el envío")
-                            releasePickerAppearance()
                         }
                     } else {
                         copyFallbackSticker(sticker.id, "Cambió la conversación o el teclado")
-                        releasePickerAppearance()
                     }
                 }
             }, "Stickit-Webp-Prepare").start()
@@ -250,7 +186,6 @@ class StickerShortcutService : AccessibilityService() {
                 catch (_: Exception) {}
             }
             handoffSequence = null
-            releasePickerAppearance()
         }, 4_300L)
         return true
     }
@@ -260,7 +195,6 @@ class StickerShortcutService : AccessibilityService() {
             copyFallbackSticker(request.stickerId, note)
         }
         if (handoffSequence == request.token) handoffSequence = null
-        releasePickerAppearance()
     }
 
     private fun copyFallbackSticker(id: Long, note: String) {
@@ -363,13 +297,6 @@ class StickerShortcutService : AccessibilityService() {
                 "com.sec.android.app.launcher", "com.android.systemui",
                 "com.android.launcher3", "com.google.android.apps.nexuslauncher"
             )
-            if (handoffSequence != null && target == "com.android.systemui" &&
-                currentTop !in setOf("com.sec.android.app.launcher",
-                    "com.android.launcher3", "com.google.android.apps.nexuslauncher")) {
-                // IME changes can emit temporary SystemUI window events;
-                // these are not necessarily the Recents screen.
-                return
-            }
             if (overviewHost || currentTop in setOf("com.sec.android.app.launcher",
                     "com.android.launcher3", "com.google.android.apps.nexuslauncher")) {
                 picker.dismiss()
@@ -492,7 +419,6 @@ class StickerShortcutService : AccessibilityService() {
         handoffSequence?.let { StickerImeHandoff.cancel(it) }
         handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
-        releasePickerAppearance()
         if (activeRef?.get() === this) activeRef = null
         super.onDestroy()
     }

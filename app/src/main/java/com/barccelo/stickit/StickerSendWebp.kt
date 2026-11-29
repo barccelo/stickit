@@ -40,15 +40,33 @@ internal object StickerSendWebp {
     private fun cached(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.send.webp")
 
-    /** Safe on the UI thread: returns only complete, current assets. */
+    /**
+     * A source WebP can be any dimensions/size (e.g. gallery imports).
+     * WhatsApp's sticker MIME requires 512×512 and a small payload.
+     * Keep original WhatsApp stickers byte-for-byte when they comply;
+     * otherwise use the separately prepared and validated .send.webp.
+     */
     fun ready(gif: File): File? {
-        val webp = sourceWebp(gif)
-        if (webp.isFile && webp.length() > 12) return webp
+        val original = sourceWebp(gif)
+        if (isStickerCompatible(original)) return original
         val raw = sourceGif(gif).takeIf { it.isFile } ?: gif
-        val result = cached(gif)
-        return result.takeIf { it.isFile &&
-            it.length() in 30L..MAX_WEBP_BYTES &&
-            it.lastModified() >= raw.lastModified()
+        val output = cached(gif)
+        return output.takeIf {
+            it.lastModified() >= raw.lastModified() &&
+                isStickerCompatible(it)
+        }
+    }
+
+    private fun isStickerCompatible(file: File): Boolean {
+        if (!file.isFile || file.length() !in 30L..MAX_WEBP_BYTES) return false
+        return try {
+            val signature = ByteArray(30)
+            file.inputStream().use { input ->
+                if (input.read(signature) != signature.size) return false
+            }
+            WebpStickerHeader.canSendAsSticker(signature, file.length())
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -76,7 +94,9 @@ internal object StickerSendWebp {
         try {
             // Legacy still imports are represented as two identical GIF
             // frames. Detect that and make a true static WebP.
-            val isStatic = header.numFrames == 1 ||
+            val isStatic = File(gif.parentFile,
+                "${gif.nameWithoutExtension}.still").isFile ||
+                header.numFrames == 1 ||
                 (header.numFrames == 2 && firstTwoIdentical(bytes, header))
             if (isStatic) {
                 val bitmap = firstFrame(bytes, header) ?: return null
@@ -89,7 +109,8 @@ internal object StickerSendWebp {
                                 check(square.compress(Bitmap.CompressFormat.WEBP_LOSSY,
                                     quality, stream))
                             }
-                            if (isValidWebp(temporary)) return publish(temporary, final)
+                            if (isStickerCompatible(temporary))
+                                return publish(temporary, final)
                         }
                     } finally { square.recycle() }
                 } finally { bitmap.recycle() }
@@ -101,21 +122,12 @@ internal object StickerSendWebp {
                 try {
                     encodeAnimated(context, bytes, header, delays, durationMs,
                         quality, frameCap, temporary)
-                    if (isValidWebp(temporary)) return publish(temporary, final)
+                    if (isStickerCompatible(temporary))
+                        return publish(temporary, final)
                 } catch (_: Exception) { }
             }
             return null
         } finally { temporary.delete() }
-    }
-
-    private fun isValidWebp(file: File): Boolean {
-        if (!file.isFile || file.length() !in 30L..MAX_WEBP_BYTES) return false
-        return file.inputStream().use {
-            val signature = ByteArray(12)
-            it.read(signature) == signature.size &&
-                String(signature, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                String(signature, 8, 4, Charsets.US_ASCII) == "WEBP"
-        }
     }
 
     private fun publish(temp: File, output: File): File {

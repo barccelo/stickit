@@ -230,3 +230,12 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - La capa usa `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` y no captura el teclado, WhatsApp, conversaciones ni pantalla: cero permisos nuevos, cero archivos guardados. Se retira aproximadamente 280 ms después de que Android vuelve al teclado anterior (y también ante fallos o por temporizador).
 - Se aplica tanto a STK como a sugerencias por etiquetas/emojis, preservando el envío automático ya comprobado. Los GIF importados siguen utilizando el WebP preparado en 0.6.5.
 - Esto **oculta la transición detrás del panel congelado**, no impide a Android cambiar de IME. Según One UI, todavía podría haber un cambio visual al retirar la capa, pero no debería mostrarse el teclado intermedio parpadeando.
+
+## Stickit 0.6.7 — reversión del parpadeo y reparación de importaciones nuevas
+
+- **Se revierte de manera íntegra el experimento visual de la 0.6.6**: no hay capturas, bloque sólido, overlay congelado ni retención de panel al cambiar de Gboard al IME de Stickit. Se restaura exactamente el comportamiento de la 0.6.5 en selector, servicio de accesibilidad e IME. El parpadeo inherente al cambio de método de entrada continúa, sin cuadros gigantes.
+- Se corrige el tratamiento de nuevos stickers: un WebP recibido de la galería o de terceros puede ser válido como imagen pero NO para la ruta privada `image/webp.wasticker` si mide distinto de 512×512 o excede 500 KB. Antes se aceptaba cualquier `.source.webp` sin validación; ahora un analizador de encabezado WebP comprueba dimensiones y tamaño antes de elegir la ruta directa.
+- Cuando un WebP original es incompatible, Stickit conserva el original y crea un WebP de envío de 512×512 desde su GIF interno; los originales de WhatsApp compatibles permanecen intactos. Se valida también el encabezado de los archivos `.send.webp` ya existentes, y los malformados se regeneran.
+- Los medios estáticos nuevos conservan un indicador `.still` independiente del GIF para generar un WebP realmente estático, sin depender de que dos fotogramas GIF idénticos se decodifiquen perfectamente. Al borrar la imagen o fallar la importación se elimina también ese indicador.
+- Cinco pruebas unitarias nuevas para WebP extendido, con pérdida, sin pérdida, dimensiones incompatibles y encabezados dañados.
+- Se conserva el envío automático al chat y la restauración del teclado habitual. Los GIF más largos que los límites de sticker de WhatsApp continúan enviándose mediante `commitContent(image/gif)` cuando WhatsApp lo admita; no se recortan.

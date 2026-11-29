@@ -23,6 +23,7 @@ object GifConverter {
     fun import(context: Context, uri: Uri): File {
         val folder = File(context.filesDir, "stickers").apply { mkdirs() }
         val destination = File(folder, "${UUID.randomUUID()}.gif")
+        var importedStillImage = false
         try {
             val mime = context.contentResolver.getType(uri).orEmpty()
             // Share providers may report application/octet-stream or hide the
@@ -47,6 +48,7 @@ object GifConverter {
                     WebPStickerImport.convert(context, uri, destination,
                         { bitmap, size -> squarePixels(bitmap, size) })
                 } else {
+                    importedStillImage = true
                     imageToGif(context, uri, destination)
                 }
                 val original = File(folder, "${destination.nameWithoutExtension}.source.webp")
@@ -86,16 +88,24 @@ object GifConverter {
                     destination.writeBytes(original)
                     File(folder, "${destination.nameWithoutExtension}.source.gif").writeBytes(original)
                 } else {
-                    // Some providers label a PNG image as .gif. Detect content,
-                    // rather than blindly copying the mislabeled file.
+                    // Some providers label a PNG image as .gif. Detect content.
+                    importedStillImage = true
                     imageToGif(context, uri, destination)
                 }
             } else if (mime.startsWith("video/")) {
                 videoToGif(context, uri, destination)
             } else {
+                importedStillImage = true
                 imageToGif(context, uri, destination)
             }
             validate(destination)
+            // Distinguish genuine still imports from animated GIFs with two
+            // frames. The GIF container is retained for editing/backup, but
+            // the WhatsApp delivery variant must be static, not a fake GIF.
+            if (importedStillImage) {
+                File(folder,
+                    "${destination.nameWithoutExtension}.still").writeText("")
+            }
             // The existing import task already runs off the UI thread.
             // Cache sticker-compatible WebP without altering the GIF.
             // Conversion failure never cancels a valid imported file.
@@ -106,6 +116,9 @@ object GifConverter {
             destination.delete()
             File(folder, "${destination.nameWithoutExtension}.source.gif").delete()
             File(folder, "${destination.nameWithoutExtension}.source.webp").delete()
+            File(folder, "${destination.nameWithoutExtension}.still").delete()
+            File(folder, "${destination.nameWithoutExtension}.send.webp").delete()
+            File(folder, "${destination.nameWithoutExtension}.sending.pending.webp").delete()
             throw error
         }
     }

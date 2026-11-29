@@ -298,26 +298,20 @@ class StickitKeyboardService : InputMethodService() {
                     Toast.LENGTH_LONG).show()
             } catch (_: Exception) { }
         }
-        handoffHandler.postDelayed({
-            returnToPreviousKeyboard(claimed.returnImeId, claimed.token)
-        }, 55L)
+        handoffHandler.postDelayed({ returnToPreviousKeyboard(claimed.returnImeId) }, 55L)
     }
 
-    private fun returnToPreviousKeyboard(previousId: String, token: Long) {
+    private fun returnToPreviousKeyboard(previousId: String) {
         try {
             val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE)
                 as InputMethodManager
             val enabled = inputManager.enabledInputMethodList.any { it.id == previousId }
             if (enabled) {
                 switchInputMethod(previousId)
-                StickerShortcutService.active()
-                    ?.onKeyboardReturnRequested(token, previousId)
                 return
             }
         } catch (_: Exception) { }
-        try { switchToPreviousInputMethod() } catch (_: Exception) { }
-        StickerShortcutService.active()
-            ?.onKeyboardReturnRequested(token, previousId)
+        try { switchToPreviousInputMethod() } catch (_: Exception) {}
     }
 
     override fun onFinishInput() {
