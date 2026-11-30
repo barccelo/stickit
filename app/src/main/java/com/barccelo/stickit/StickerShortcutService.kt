@@ -428,14 +428,16 @@ class StickerShortcutService : AccessibilityService() {
         }
 
         val catalog = catalog()
-        val linked = catalog.asSequence().flatMap { it.emojiList().asSequence() }
+        val linked = catalog.asSequence()
+            .flatMap { it.tagList().asSequence() }
+            .filter(InputTriggerMatcher::isEmojiTag)
             .distinct().toList()
         val emoji = InputTriggerMatcher.emoji(suffix, linked)
         val candidates = if (emoji != null) listOf(emoji)
             else InputTriggerMatcher.trailingCandidates(suffix)
         val chosen = candidates.firstNotNullOfOrNull { candidate ->
             val found = if (emoji != null) {
-                catalog.filter { candidate in it.emojiList() }
+                catalog.filter { candidate in it.tagList() }
             } else {
                 catalog.filter { sticker ->
                     InputTriggerMatcher.matchesLabel(candidate, sticker.name) ||
