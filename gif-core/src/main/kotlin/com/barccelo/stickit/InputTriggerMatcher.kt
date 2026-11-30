@@ -106,6 +106,21 @@ object InputTriggerMatcher {
         }
     }
 
+    /** Emoji-containing tags share storage with all other labels. */
+    fun isEmojiTag(label: String): Boolean {
+        var index = 0
+        while (index < label.length) {
+            val point = Character.codePointAt(label, index)
+            if (point in 0x1F000..0x1FAFF ||
+                point in 0x2600..0x27BF ||
+                point == 0x00A9 || point == 0x00AE ||
+                point == 0x203C || point == 0x2049 ||
+                point == 0x20E3 || point == 0xFE0F) return true
+            index += Character.charCount(point)
+        }
+        return false
+    }
+
     fun emoji(text: String, associated: Collection<String>): String? {
         if (text.isEmpty()) return null
         val tail = text.takeLast(32)
