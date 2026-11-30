@@ -159,7 +159,8 @@ internal object WhatsAppNativePacks {
                 source.copyTo(File(stage, filename), overwrite = true)
                 entries.put(JSONObject()
                     .put("file", filename)
-                    .put("emoji", item.emojiList().take(3)
+                    .put("emoji", item.tagList()
+                        .filter(InputTriggerMatcher::isEmojiTag).take(3)
                         .ifEmpty { listOf("🙂") }.joinToString(","))
                     .put("description", item.name.take(255)))
             }
