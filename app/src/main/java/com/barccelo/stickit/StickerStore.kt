@@ -20,19 +20,17 @@ data class Sticker(
     val createdAt: Long,
     val lastUsed: Long,
     val uses: Int,
-    val favorite: Boolean,
-    val emojis: String = ""
+    val favorite: Boolean
 ) {
-    fun emojiList(): List<String> = emojis.split(",").map { it.trim() }.filter(String::isNotEmpty)
     fun tagList() = tags.split(",").map { it.trim() }.filter { it.isNotBlank() }
     fun matches(query: String): Boolean {
         val q = query.trim()
-        return q.isBlank() || listOf(name, tags, pack, emojis).any { it.contains(q, ignoreCase = true) }
+        return q.isBlank() || listOf(name, tags, pack).any { it.contains(q, ignoreCase = true) }
     }
 }
 
 class StickerStore(private val appContext: Context) :
-    SQLiteOpenHelper(appContext, "stickit.db", null, 3) {
+    SQLiteOpenHelper(appContext, "stickit.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE stickers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,6 +62,25 @@ class StickerStore(private val appContext: Context) :
                 while (cursor.moveToNext()) legacy.add(cursor.getString(0))
             }
             legacy.forEach { ensurePack(db, it) }
+        }
+        if (oldVersion < 4) {
+            // Preserve legacy emoji associations as ordinary tags.
+            // SQLiteOpenHelper runs onUpgrade in its own transaction.
+            val migrated = mutableListOf<Pair<Long, String>>()
+            db.rawQuery("SELECT id, tags, emojis FROM stickers WHERE emojis <> ''", null)
+                .use { rows ->
+                    while (rows.moveToNext()) {
+                        val labels = sanitizeTags(
+                            rows.getString(1) + ", " + rows.getString(2))
+                        migrated.add(rows.getLong(0) to labels)
+                    }
+                }
+            migrated.forEach { (id, labels) ->
+                db.update("stickers", ContentValues().apply {
+                    put("tags", labels)
+                    put("emojis", "")
+                }, "id=?", arrayOf(id.toString()))
+            }
         }
     }
 
@@ -196,20 +213,18 @@ class StickerStore(private val appContext: Context) :
                     c.getLong(c.getColumnIndexOrThrow("created_at")),
                     c.getLong(c.getColumnIndexOrThrow("last_used")),
                     c.getInt(c.getColumnIndexOrThrow("use_count")),
-                    c.getInt(c.getColumnIndexOrThrow("favorite")) == 1,
-                    c.getString(c.getColumnIndexOrThrow("emojis"))
+                    c.getInt(c.getColumnIndexOrThrow("favorite")) == 1
                 ))
             }
         }
         return result
     }
 
-    fun add(file: File, name: String, tags: String, pack: String, emojis: String = ""): Long {
+    fun add(file: File, name: String, tags: String, pack: String): Long {
         val row = ContentValues().apply {
             put("filename", file.name)
             put("name", name.ifBlank { "Sin título" })
             put("tags", sanitizeTags(tags))
-            put("emojis", sanitizeEmojis(emojis))
             put("package_name", safePack(pack))
             put("created_at", System.currentTimeMillis())
         }
@@ -218,11 +233,10 @@ class StickerStore(private val appContext: Context) :
         return db.insertOrThrow("stickers", null, row)
     }
 
-    fun update(sticker: Sticker, name: String, tags: String, pack: String, emojis: String = sticker.emojis) {
+    fun update(sticker: Sticker, name: String, tags: String, pack: String) {
         val values = ContentValues().apply {
             put("name", name.trim().ifBlank { "Sin título" })
             put("tags", sanitizeTags(tags))
-            put("emojis", sanitizeEmojis(emojis))
             put("package_name", safePack(pack))
         }
         val db = writableDatabase
@@ -325,9 +339,7 @@ class StickerStore(private val appContext: Context) :
 
     fun stickerFile(sticker: Sticker): File = File(File(appContext.filesDir, "stickers"), sticker.fileName)
 
-    private fun sanitizeEmojis(raw: String) = raw.split(",").map { it.trim() }
-        .filter { it.isNotBlank() && it.length <= 24 }.distinct().take(30).joinToString(", ")
-
+    // The legacy emojis column stays only for backwards-compatible migration.
     private fun sanitizeTags(raw: String) =
         raw.split(",").map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct().joinToString(", ")
 }
