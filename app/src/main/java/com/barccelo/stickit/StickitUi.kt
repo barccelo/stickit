@@ -133,8 +133,7 @@ private fun StickerTile(
                     }
                 }
             }
-            Text(listOf(sticker.emojis, sticker.tags.ifBlank { sticker.pack })
-                .filter { it.isNotBlank() }.joinToString(" · "), color = Secondary, fontSize = 11.sp,
+            Text(sticker.tags.ifBlank { sticker.pack }, color = Secondary, fontSize = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -653,7 +652,7 @@ fun StickitHome(
                                     Column(Modifier.weight(1f)) {
                                         Text("Sugerencias por palabras y emojis", color = Ink,
                                             fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                        Text("Coincidencia con nombres, etiquetas y emojis",
+                                        Text("Coincidencia con nombres y etiquetas, incluidos emojis",
                                             color = Secondary, fontSize = 11.sp)
                                     }
                                     Switch(checked = emojiSuggestions, onCheckedChange = onToggleSuggestions)
@@ -953,10 +952,8 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
                 }),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(13.dp))
-            if (title.contains("emoji", ignoreCase = true)) {
-                FilledTonalIconButton(onClick = { emojiPickerOpen = true }) {
-                    Text("☺", fontSize = 22.sp)
-                }
+            FilledTonalIconButton(onClick = { emojiPickerOpen = true }) {
+                Text("☺", fontSize = 22.sp)
             }
             FilledIconButton(onClick = { commit() }, enabled = draft.isNotBlank()) {
                 Icon(Icons.Outlined.Add, contentDescription = "Añadir $title")
@@ -971,7 +968,7 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Explora todas las categorías y variantes. Puedes elegir varios emojis.",
+                        "Selecciona emojis para añadirlos como etiquetas del sticker.",
                         fontSize = 12.sp, color = Secondary
                     )
                     AndroidView(
@@ -1012,7 +1009,7 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
 fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     reprocessLabel: String = "Reprocesar GIF para WhatsApp", canUndo: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String) -> Unit,
+    onSave: (String, String, String) -> Unit,
     packages: List<String>,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
     onDelete: () -> Unit,
@@ -1021,9 +1018,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
 ) {
     var name by remember(sticker.id) { mutableStateOf(sticker.name) }
     var tags by remember(sticker.id) { mutableStateOf(sticker.tags) }
-    var emojis by remember(sticker.id) { mutableStateOf(sticker.emojis) }
     val tagDraft = remember(sticker.id) { mutableStateOf("") }
-    val emojiDraft = remember(sticker.id) { mutableStateOf("") }
     var pack by remember(sticker.id) { mutableStateOf(sticker.pack) }
     var deletion by remember { mutableStateOf(false) }
     if (deletion) {
@@ -1041,9 +1036,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                     OutlinedTextField(value = name, onValueChange = { name = it },
                         singleLine = true, label = { Text("Nombre") })
                     CapsuleEditor("Etiquetas", tags, { tags = it },
-                        "Ej.: bravo, meme, amarillo", tagDraft)
-                    CapsuleEditor("Emojis asociados", emojis, { emojis = it },
-                        "Ej.: 😂, 😡, ❤️", emojiDraft)
+                        "Ej.: bravo, 😂, meme", tagDraft)
                     PackSelector(value = pack, packages = packages,
                         onChange = { pack = it })
                     if (onSendGif != null) {
@@ -1076,8 +1069,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                 }
             },
             confirmButton = { Button(onClick = {
-                onSave(name, mergeCapsules(tags, tagDraft.value), pack,
-                    mergeCapsules(emojis, emojiDraft.value))
+                onSave(name, mergeCapsules(tags, tagDraft.value), pack)
             }) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } })
     }
@@ -1086,12 +1078,10 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
 @Composable
 fun ImportStickersDialog(count: Int, suggestedName: String,
     packages: List<String>, allowArtwork: Boolean = true,
-    onDismiss: () -> Unit, onImport: (String, String, String, String, Boolean) -> Unit) {
+    onDismiss: () -> Unit, onImport: (String, String, String, Boolean) -> Unit) {
     var name by remember { mutableStateOf(suggestedName) }
     var tags by remember { mutableStateOf("") }
-    var emojis by remember { mutableStateOf("") }
     val tagDraft = remember { mutableStateOf("") }
-    val emojiDraft = remember { mutableStateOf("") }
     var pack by remember { mutableStateOf("General") }
     var editAfterImport by remember(count) { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss,
@@ -1102,9 +1092,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
                 if (count == 1) OutlinedTextField(name, { name = it },
                     label = { Text("Nombre") }, singleLine = true)
                 CapsuleEditor("Etiquetas", tags, { tags = it },
-                    "Ej.: risa, reacción", tagDraft)
-                CapsuleEditor("Emojis", emojis, { emojis = it }, "Ej.: 😂, ❤️",
-                    emojiDraft)
+                    "Ej.: risa, 😂, ❤️", tagDraft)
                 PackSelector(value = pack, packages = packages,
                     onChange = { pack = it })
                 if (count == 1 && allowArtwork) {
@@ -1124,8 +1112,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
             }
         },
         confirmButton = { Button(onClick = {
-            onImport(name, mergeCapsules(tags, tagDraft.value), pack,
-                mergeCapsules(emojis, emojiDraft.value), editAfterImport)
+            onImport(name, mergeCapsules(tags, tagDraft.value), pack, editAfterImport)
         }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } })
 }
