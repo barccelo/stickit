@@ -15,8 +15,8 @@ android {
         // The app is built for Galaxy S25 Ultra (64-bit ARM). This avoids
         // bundling x86 and 32-bit WebP native libraries in the APK.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 34
-        versionName = "0.6.11"
+        versionCode = 35
+        versionName = "0.6.12"
     }
 
     buildFeatures { compose = true }

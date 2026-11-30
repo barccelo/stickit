@@ -41,6 +41,18 @@ class InputTriggerMatcherTest {
         assertEquals("stk", InputTriggerMatcher.shortcut("hola.stk", listOf("stk")))
     }
 
+    @Test fun emojiLabelsAreOrdinaryTags() {
+        assertTrue(InputTriggerMatcher.isEmojiTag("😂"))
+        assertTrue(InputTriggerMatcher.isEmojiTag("❤️"))
+        assertTrue(InputTriggerMatcher.isEmojiTag("👨‍👩‍👧"))
+        assertTrue(InputTriggerMatcher.isEmojiTag("1️⃣"))
+        assertFalse(InputTriggerMatcher.isEmojiTag("risa"))
+        assertFalse(InputTriggerMatcher.isEmojiTag("?!"))
+        val labels = listOf("risa", "😂", "❤️")
+        assertEquals("😂", InputTriggerMatcher.emoji(
+            "hola 😂", labels.filter(InputTriggerMatcher::isEmojiTag)))
+    }
+
     @Test fun supportsMultiCodePointEmojiAndLongestMatch() {
         val entries = listOf("❤", "❤️", "👨‍👩‍👧", "😂")
         assertEquals("❤️", InputTriggerMatcher.emoji("hoy ❤️", entries))

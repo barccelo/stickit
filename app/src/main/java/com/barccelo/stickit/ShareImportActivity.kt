@@ -82,8 +82,8 @@ class ShareImportActivity : ComponentActivity() {
                         packages = store.packNames(),
                         allowArtwork = false,
                         onDismiss = { finish() },
-                        onImport = { name, tags, pack, emojis, _ ->
-                            importStickers(sharedMedia, name, tags, pack, emojis)
+                        onImport = { name, tags, pack, _ ->
+                            importStickers(sharedMedia, name, tags, pack)
                         }
                     )
                     sharedZip != null -> PackNameDialog(
@@ -201,7 +201,7 @@ class ShareImportActivity : ComponentActivity() {
     }
 
     private fun importStickers(sources: List<Uri>, name: String, tags: String,
-        pack: String, emojis: String) {
+        pack: String) {
         if (busy) return
         busy = true
         worker.execute {
@@ -215,7 +215,7 @@ class ShareImportActivity : ComponentActivity() {
                     generated = GifConverter.import(this, uri)
                     store.add(generated,
                         if (sources.size == 1) name else fileName(uri),
-                        tags, pack, emojis)
+                        tags, pack)
                     saved++
                 } catch (exception: Exception) {
                     generated?.delete()

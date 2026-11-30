@@ -78,7 +78,6 @@ object StickitBackup {
             row.put("id", id)
             row.put("name", sticker.name)
             row.put("tags", sticker.tags)
-            row.put("emojis", sticker.emojis)
             row.put("pack", sticker.pack)
             row.put("favorite", sticker.favorite)
             row.put("media", "media/$id.gif")
@@ -193,9 +192,11 @@ object StickitBackup {
                     val id = store.add(
                         destination,
                         row.optString("name", "Sticker").take(150),
-                        row.optString("tags").take(1500),
-                        row.optString("pack", "General").take(150),
-                        row.optString("emojis").take(1000)
+                        // Restore old backups that kept emojis in a separate field.
+                        listOf(row.optString("tags").take(1500),
+                            row.optString("emojis").take(1000))
+                            .filter { it.isNotBlank() }.joinToString(", "),
+                        row.optString("pack", "General").take(150)
                     )
                     newIds.add(id)
                     if (row.optBoolean("favorite")) store.setFavorite(id, true)
@@ -422,10 +423,10 @@ object StickitPackImport {
     }
 
     private fun importOne(context: Context, store: StickerStore, file: File,
-        name: String, pack: String, emojis: String = "") {
+        name: String, pack: String, tags: String = "") {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val gif = GifConverter.import(context, uri)
-        try { store.add(gif, name.take(150), "", pack.take(150), emojis.take(1000)) }
+        try { store.add(gif, name.take(150), tags.take(1000), pack.take(150)) }
         catch (e: Exception) { gif.delete(); throw e }
     }
 }

@@ -306,7 +306,7 @@ class MainActivity : ComponentActivity() {
                         count = sources.size, suggestedName = label,
                         packages = packNames,
                         onDismiss = { pendingImport = emptyList() },
-                        onImport = { name, tags, pack, emojis, editAfterImport ->
+                        onImport = { name, tags, pack, editAfterImport ->
                             pendingImport = emptyList()
                             var editId: Long? = null
                             runTask(title = "Importando ${sources.size} sticker(s)", task = {
@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
                                         generated = GifConverter.import(this, uri)
                                         val storedId = store.add(generated,
                                             if (sources.size == 1) name else nameOf(uri),
-                                            tags, pack, emojis)
+                                            tags, pack)
                                         if (editAfterImport && sources.size == 1) editId = storedId
                                         success++
                                     } catch (e: Exception) {
@@ -409,8 +409,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismiss = { editing = null },
                         packages = packNames,
-                        onSave = { name, tags, pack, emojis ->
-                            store.update(current, name, tags, pack, emojis)
+                        onSave = { name, tags, pack ->
+                            store.update(current, name, tags, pack)
                             editing = null
                             refresh()
                         },

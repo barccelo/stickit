@@ -7,7 +7,7 @@ Aplicación Android nativa de biblioteca personal de stickers para Samsung S25 U
 - **Creación rápida:** imágenes, vídeos, GIF y WebP estáticos o animados.
 - **Importar desde WhatsApp:** al pulsar **Compartir → Stickit**, aparece un diálogo transparente sobre WhatsApp; al guardar se cierra sin abrir la biblioteca. También admite varios archivos y ZIP a través de «Compartir».
 - **Paquetes descargados/exportados:** importación de archivos ZIP con WebP/GIF/PNG o carpetas seleccionadas desde el explorador de Android; se pueden renombrar y organizar los paquetes.
-- **Biblioteca inteligente:** etiquetas múltiples, búsqueda por nombres, etiquetas y paquetes; favoritos y recientes.
+- **Biblioteca inteligente:** etiquetas únicas para palabras y emojis, con selección de emojis desde el mismo editor, búsqueda por nombres, etiquetas y paquetes, favoritos y recientes. Los emojis existentes se migran a etiquetas automáticamente.
 - **Administración de paquetes:** crear, renombrar y ordenar paquetes, eliminar solo el paquete (moviendo los stickers a General) o eliminar también sus stickers.
 - **Selección múltiple:** pulsación prolongada sobre cualquier sticker; editar etiquetas, mover de paquete, marcar favoritos o eliminar varios.
 - **Edición visual:** editor a pantalla completa, transparencia con cuadrícula, recorte libre o 1:1, texto, giro, espejo y deshacer. Se aplica a los fotogramas del GIF.
@@ -30,7 +30,7 @@ El formato de portapapeles GIF está sujeto al comportamiento de WhatsApp; la vi
 - **Permiso explícito:** en ese mismo apartado, selecciona **Habilitar atajos en Android**. Luego activa el servicio de accesibilidad **Stickit** en los ajustes del teléfono. No se activa sin tu autorización.
 - **Alcance restringido:** Stickit solo observa los cambios de texto de campos editables de WhatsApp y WhatsApp Business; ignora campos de contraseña. El análisis se hace en el dispositivo; no almacena los mensajes, palabras escritas ni pulsaciones.
 - **Coincidencias:** escribir las primeras **tres o más letras** de un nombre o etiqueta muestra una barra con stickers relacionados. También aparecen los stickers asociados a un emoji cuando lo escribes.
-- **Asociaciones:** abre **Editar sticker** para añadir múltiples etiquetas y emojis como cápsulas removibles. La barra de sugerencias utiliza los emojis asociados, no los inventa automáticamente. Al escoger una sugerencia por emoji, Stickit intenta borrar solo ese emoji si el campo de WhatsApp sigue enfocado y el cursor está al final.
+- **Asociaciones:** abre **Editar sticker** para añadir palabras y emojis como etiquetas removibles; el botón ☺ permite elegir emojis. La barra de sugerencias utiliza esas mismas etiquetas. Al escoger una sugerencia por emoji, Stickit intenta borrar solo ese emoji si el cursor está al final del campo de WhatsApp.
 - **Selector ajustable:** el panel tiene el ancho del teclado y una altura configurable en Ajustes (230–540 dp); también se amplía o reduce arrastrando su asa superior. Las sugerencias se pueden mover desde el asa lateral y recuerdan su posición.
 - **Para usar un sticker:** toca su imagen; Stickit copia el GIF y cierra el panel. Después pégalo en WhatsApp. No envía mensajes automáticamente y no borra los atajos que hayas escrito. En sugerencias por emoji intenta eliminar únicamente el emoji disparador.
 - **Sin accesibilidad:** puedes seguir usando el selector flotante manual y la aplicación normalmente. El atajo y las sugerencias automáticas no funcionan sin el servicio opcional.
@@ -67,7 +67,7 @@ La APK de Obtainium es una compilación de producción con R8 y eliminación de 
 
 ## Creación desde el selector flotante
 
-El botón **⊕** ofrece dos opciones en el propio selector: **Pegar imagen copiada**, leyendo los datos de imagen del portapapeles cuando Stickit pasa a primer plano, o **Elegir imagen, GIF o vídeo**, para utilizar el explorador de Android. Ambas utilizan el formulario habitual de etiquetas, emojis y paquetes. Los enlaces de imagen copiados como texto no equivalen a datos de imagen: para esos sitios utiliza **Compartir con Stickit**.
+El botón **⊕** ofrece dos opciones en el propio selector: **Pegar imagen copiada**, leyendo los datos de imagen del portapapeles cuando Stickit pasa a primer plano, o **Elegir imagen, GIF o vídeo**, para utilizar el explorador de Android. Ambas utilizan el formulario habitual de etiquetas (incluidos emojis) y paquetes. Los enlaces de imagen copiados como texto no equivalen a datos de imagen: para esos sitios utiliza **Compartir con Stickit**.
 
 ## Importación WebP y temporización
 
