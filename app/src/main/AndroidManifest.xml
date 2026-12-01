@@ -18,6 +18,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".StickerQuickEditActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@style/StickitShareTheme" />
         <activity android:name=".ShareImportActivity"
             android:exported="true"
             android:taskAffinity=""
