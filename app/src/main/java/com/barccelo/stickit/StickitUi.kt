@@ -851,7 +851,7 @@ private fun mergeCapsules(saved: String, draft: String): String =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PackSelector(
+internal fun PackSelector(
     value: String,
     packages: List<String>,
     onChange: (String) -> Unit,
