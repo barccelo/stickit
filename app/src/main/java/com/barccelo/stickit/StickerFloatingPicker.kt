@@ -525,13 +525,18 @@ class StickerFloatingPicker(
         } catch (_: Exception) { }
     }
 
-    /** Long-press keeps explicit GIF sharing/copying available as fallbacks. */
+    /** Long-press offers metadata editing without taking users out of WhatsApp. */
     private fun showStickerActions(anchor: View, sticker: Sticker) {
         val menu = android.widget.PopupMenu(context, anchor)
+        menu.menu.add(0, 4, 0, "Editar etiquetas")
         menu.menu.add(0, 2, 1, "Compartir GIF")
         menu.menu.add(0, 3, 2, "Copiar GIF")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                4 -> {
+                    editStickerAndClose(sticker)
+                    true
+                }
                 2 -> {
                     shareAndClose(sticker)
                     true
@@ -544,6 +549,22 @@ class StickerFloatingPicker(
             }
         }
         menu.show()
+    }
+
+    private fun editStickerAndClose(sticker: Sticker) {
+        try {
+            context.startActivity(Intent(context, StickerQuickEditActivity::class.java).apply {
+                putExtra(StickerQuickEditActivity.EXTRA_STICKER_ID, sticker.id)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            // The editor is a translucent Activity: WhatsApp remains underneath.
+            hidePicker()
+            hideSuggestions()
+        } catch (error: Exception) {
+            Toast.makeText(context,
+                "No se pudo abrir la edición: ${error.message}",
+                Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun shareAndClose(sticker: Sticker) {
