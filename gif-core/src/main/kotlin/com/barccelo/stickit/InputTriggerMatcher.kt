@@ -35,6 +35,22 @@ object InputTriggerMatcher {
             }
     }
 
+    /** Prefer the longest literal registered label at the end of the message. */
+    fun exactLabel(text: String, labels: Collection<String>): String? {
+        return labels.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.length <= text.length }
+            .distinct()
+            .sortedByDescending { it.length }
+            .firstOrNull { label ->
+                val start = text.length - label.length
+                text.endsWith(label, ignoreCase = true) &&
+                    (!label.first().isLetterOrDigit() || start == 0 ||
+                        !text[start - 1].isLetterOrDigit())
+            }
+            ?.let { text.takeLast(it.length) }
+    }
+
     /** Word fragment for live name/tag suggestions, with a 3-letter minimum. */
     fun trailingWord(text: String): String? {
         val word = text.takeLast(40).takeLastWhile { it.isLetterOrDigit() }

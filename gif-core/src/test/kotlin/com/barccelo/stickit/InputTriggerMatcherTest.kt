@@ -122,4 +122,17 @@ class InputTriggerMatcherTest {
         assertFalse(InputTriggerMatcher.matchesLabel("ruzados", "brazos cruzados"))
         assertTrue(InputTriggerMatcher.matchesLabel("hola mun", "hola mundo"))
     }
+
+    @Test fun exactMixedLabelsTakePriorityOverShorterSuffixes() {
+        val tags = listOf(".", ".i.", "i.", ":v", "jaja!", "???", "-_-", "xD", "😂")
+        for (tag in listOf(".i.", ":v", "jaja!", "???", "-_-", "xD", "😂")) {
+            assertEquals(tag, InputTriggerMatcher.exactLabel(tag, tags))
+            assertEquals(tag, InputTriggerMatcher.exactLabel("hola " + tag, tags))
+        }
+        assertEquals(".I.", InputTriggerMatcher.exactLabel(".I.", tags))
+        assertEquals("😂", InputTriggerMatcher.exactLabel("jeje😂", tags))
+        assertNull(InputTriggerMatcher.exactLabel("textoxD", tags))
+        assertNull(InputTriggerMatcher.exactLabel(".i. ", tags))
+        assertNull(InputTriggerMatcher.exactLabel("", tags))
+    }
 }

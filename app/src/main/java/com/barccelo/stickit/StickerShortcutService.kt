@@ -428,25 +428,22 @@ class StickerShortcutService : AccessibilityService() {
         }
 
         val catalog = catalog()
-        val linked = catalog.asSequence()
-            .flatMap { it.tagList().asSequence() }
-            .filter(InputTriggerMatcher::isEmojiTag)
-            .distinct().toList()
-        val emoji = InputTriggerMatcher.emoji(suffix, linked)
-        val candidates = if (emoji != null) listOf(emoji)
-            else InputTriggerMatcher.trailingCandidates(suffix)
-        val chosen = candidates.firstNotNullOfOrNull { candidate ->
-            val found = if (emoji != null) {
-                catalog.filter { candidate in it.tagList() }
-            } else {
-                catalog.filter { sticker ->
+        val labels = catalog.flatMap { it.tagList() }
+        val exact = InputTriggerMatcher.exactLabel(beforeCaret, labels)
+        val chosen = if (exact != null) {
+            exact to catalog.filter { sticker ->
+                sticker.tagList().any { it.equals(exact, ignoreCase = true) }
+            }
+        } else {
+            InputTriggerMatcher.trailingCandidates(suffix).firstNotNullOfOrNull { candidate ->
+                val found = catalog.filter { sticker ->
                     InputTriggerMatcher.matchesLabel(candidate, sticker.name) ||
                         sticker.tagList().any {
                             InputTriggerMatcher.matchesLabel(candidate, it)
                         }
                 }
+                if (found.isEmpty()) null else candidate to found
             }
-            if (found.isEmpty()) null else candidate to found
         }
         if (chosen == null) {
             picker.hideSuggestions()
