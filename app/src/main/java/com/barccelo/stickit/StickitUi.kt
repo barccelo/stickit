@@ -28,6 +28,13 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.*
@@ -907,12 +914,32 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val chips = tokens.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    // Gboard's soft Backspace often calls InputConnection.deleteSurroundingText
+    // instead of dispatching a physical KEYCODE_DEL event. Keep an invisible
+    // one-character input while the draft is empty so that deletion is observable.
+    // The marker is never saved as part of a sticker's tags.
+    val emptyMarker = "\u200B"
+    fun editorFor(text: String) = TextFieldValue(
+        text = text.ifEmpty { emptyMarker },
+        selection = TextRange(if (text.isEmpty()) emptyMarker.length else text.length)
+    )
+    var editorValue by remember(draftState) { mutableStateOf(editorFor(draft)) }
+    fun setDraft(text: String) {
+        draft = text
+        editorValue = editorFor(text)
+    }
+    fun restoreLastTag() {
+        val last = chips.lastOrNull() ?: return
+        onChange(chips.dropLast(1).joinToString(", "))
+        setDraft(last)
+    }
     fun commit() {
         val additions = draft.split(",").map { it.trim() }
             .filter { it.isNotEmpty() && it.length <= 32 }
         if (additions.isNotEmpty()) {
             onChange((chips + additions).distinctBy(String::lowercase).joinToString(", "))
-            draft = ""
+            setDraft("")
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -934,24 +961,64 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = draft, onValueChange = {
-                draft = it.take(90)
-                if (draft.endsWith(",") || draft.endsWith("\n")) commit()
-            },
-                placeholder = { Text(placeholder, fontSize = 11.sp) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (draft.isBlank()) {
-                        // Empty Enter acts as OK without changing saved capsules.
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                    } else {
-                        commit()
-                    }
-                }),
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(13.dp))
+            Box(Modifier.weight(1f)) {
+                OutlinedTextField(
+                    value = editorValue,
+                    onValueChange = { next ->
+                        if (draft.isEmpty() && editorValue.text == emptyMarker &&
+                            next.text.isEmpty()) {
+                            // Delete the invisible marker: edit the most recent tag.
+                            restoreLastTag()
+                        } else {
+                            val normalized = next.text.replace(emptyMarker, "").take(90)
+                            draft = normalized
+                            editorValue = when {
+                                normalized.isEmpty() -> editorFor("")
+                                normalized == next.text -> next
+                                else -> {
+                                    val removedBeforeCaret = next.text
+                                        .take(next.selection.start)
+                                        .count { it == emptyMarker[0] }
+                                    TextFieldValue(
+                                        text = normalized,
+                                        selection = TextRange(
+                                            (next.selection.start - removedBeforeCaret)
+                                                .coerceIn(0, normalized.length)
+                                        )
+                                    )
+                                }
+                            }
+                            if (draft.endsWith(",") || draft.endsWith("\n")) commit()
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (draft.isBlank()) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        } else {
+                            commit()
+                        }
+                    }),
+                    modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                        // Also support Bluetooth and hardware keyboards.
+                        if (event.key == Key.Backspace && event.type == KeyEventType.KeyDown &&
+                            draft.isEmpty() && chips.isNotEmpty()) {
+                            restoreLastTag()
+                            true
+                        } else false
+                    },
+                    shape = RoundedCornerShape(13.dp)
+                )
+                // The input holds a zero-width marker while empty; render the
+                // normal placeholder ourselves so its appearance is unchanged.
+                if (draft.isEmpty()) {
+                    Text(placeholder, fontSize = 11.sp, color = Secondary,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                            .padding(start = 16.dp))
+                }
+            }
             FilledTonalIconButton(onClick = { emojiPickerOpen = true }) {
                 Text("☺", fontSize = 22.sp)
             }
