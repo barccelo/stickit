@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -625,10 +626,10 @@ class StickerFloatingPicker(
     }
 
     /**
-     * Full-width floating suggestion strip. The collapsed strip shows one
-     * row while its GridView can scroll vertically through ALL matched items.
-     * Expanding reveals more rows of the SAME match; it never opens the
-     * unfiltered STK library or steals keyboard focus from WhatsApp.
+     * Tag suggestion bar: compact for small sets, full-width for larger sets.
+     * One complete row fits in the collapsed viewport. Vertical swipes show
+     * further rows; the indicator tracks the page and the expand control
+     * opens more rows of the same tag without entering the full library.
      */
     fun showSuggestions(matchedEmoji: String, stickers: List<Sticker>,
         removeEmoji: (() -> Boolean)? = null) {
@@ -643,12 +644,27 @@ class StickerFloatingPicker(
         hideSuggestions()
 
         val screenWidthDp = unDp(context.resources.displayMetrics.widthPixels)
-        // Reserve room for drag, expand and close buttons. Six columns fit
-        // typical 360dp phone widths; narrower screens shrink adaptively.
-        val availableGridWidthDp = (screenWidthDp - 92).coerceAtLeast(150)
-        val columns = (availableGridWidthDp / 44).coerceIn(3, 8)
+        val barPaddingDp = 6
+        val grabWidthDp = 18
+        val cellWidthDp = 38
+        val cellHeightDp = 48
+        val cellSpacingDp = 2
+        val indicatorWidthDp = 46
+        val expandWidthDp = 38
+        // Reserve the paging controls when computing the column capacity,
+        // even though they are hidden when all stickers fit on one row.
+        val reservedDp = 2 * barPaddingDp + grabWidthDp +
+            indicatorWidthDp + expandWidthDp
+        val maxColumns = ((screenWidthDp - reservedDp + cellSpacingDp) /
+            (cellWidthDp + cellSpacingDp)).coerceIn(1, 6)
+        val columns = stickers.size.coerceAtMost(maxColumns)
         val rows = (stickers.size + columns - 1) / columns
         val canExpand = rows > 1
+        val compactWidthDp = 2 * barPaddingDp + grabWidthDp +
+            columns * cellWidthDp + (columns - 1) * cellSpacingDp
+        // With only one row, do not reserve empty space for other stickers.
+        val windowWidth = if (canExpand) WindowManager.LayoutParams.MATCH_PARENT
+            else dp(compactWidthDp)
 
         val bar = object : LinearLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -663,13 +679,15 @@ class StickerFloatingPicker(
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(3), dp(6), dp(3))
+            setPadding(dp(barPaddingDp), dp(4), dp(barPaddingDp), dp(4))
+            clipChildren = true
+            clipToPadding = true
             background = shape(panelBg, 19, edge)
             elevation = dp(4).toFloat()
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            dp(64),
+            windowWidth,
+            dp(56),
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -677,7 +695,7 @@ class StickerFloatingPicker(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            x = 0 // Always occupy the available width, independent of old X offsets.
+            x = 0 // Align both compact and full strips with the chat's left edge.
             y = dp(ShortcutSettings.suggestY(context))
         }
 
@@ -698,16 +716,18 @@ class StickerFloatingPicker(
             gravity = Gravity.CENTER
             contentDescription = "Mover sugerencias verticalmente"
         }
-        row.addView(grab, LinearLayout.LayoutParams(dp(21), -1))
+        row.addView(grab, LinearLayout.LayoutParams(dp(grabWidthDp), -1))
 
         val grid = android.widget.GridView(context).apply {
             numColumns = columns
             verticalSpacing = dp(4)
-            horizontalSpacing = dp(3)
+            horizontalSpacing = dp(cellSpacingDp)
             stretchMode = android.widget.GridView.STRETCH_COLUMN_WIDTH
-            setPadding(0, dp(2), 0, dp(2))
-            clipToPadding = false
+            setPadding(0, 0, 0, 0)
+            clipToPadding = true
+            clipChildren = true
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = false
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
@@ -724,7 +744,7 @@ class StickerFloatingPicker(
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setPadding(dp(3), dp(3), dp(3), dp(3))
                     background = shape(tileBg, 12)
-                    layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(48))
+                    layoutParams = AbsListView.LayoutParams(-1, dp(cellHeightDp))
                 }
                 (image.drawable as? AnimatedImageDrawable)?.stop()
                 image.setImageDrawable(null)
@@ -744,15 +764,70 @@ class StickerFloatingPicker(
                 return image
             }
         }
-        row.addView(grid, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(grid, if (canExpand)
+            LinearLayout.LayoutParams(0, -1, 1f)
+        else LinearLayout.LayoutParams(
+            dp(columns * cellWidthDp + (columns - 1) * cellSpacingDp), -1))
 
         var expanded = false
-        val expandButton = label("⤢", 21f, accent).apply {
+        val pageIndicator = label("1 de $rows", 11f, muted).apply {
             gravity = Gravity.CENTER
             visibility = if (canExpand) View.VISIBLE else View.GONE
+            maxLines = 1
+            contentDescription = "Página 1 de $rows"
+        }
+        row.addView(pageIndicator, LinearLayout.LayoutParams(
+            if (canExpand) dp(indicatorWidthDp) else 0, -1))
+
+        val expandButton = label("⤢", 25f, accent).apply {
+            gravity = Gravity.CENTER
+            visibility = if (canExpand) View.VISIBLE else View.GONE
+            background = shape(chipBg, 11)
             contentDescription = "Expandir ${stickers.size} stickers de ${matchedEmoji}"
         }
-        row.addView(expandButton, LinearLayout.LayoutParams(dp(29), -1))
+        row.addView(expandButton, LinearLayout.LayoutParams(
+            if (canExpand) dp(expandWidthDp) else 0, -1))
+
+        fun updatePageIndicator() {
+            if (!canExpand) return
+            val page = (grid.firstVisiblePosition / columns + 1).coerceIn(1, rows)
+            pageIndicator.text = "$page de $rows"
+            pageIndicator.contentDescription = "Página $page de $rows"
+        }
+        var snappedForGesture = false
+        grid.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScroll(view: AbsListView?, firstVisibleItem: Int,
+                visibleItemCount: Int, totalItemCount: Int) {
+                updatePageIndicator()
+            }
+            override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
+                if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) {
+                    snappedForGesture = false
+                }
+                if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+                    if (canExpand && !expanded && !snappedForGesture) {
+                        // Settle on whole rows so a stopped swipe cannot leave
+                        // the edge of the next row visible in the compact bar.
+                        val top = grid.getChildAt(0)?.top ?: 0
+                        val firstRow = grid.firstVisiblePosition / columns
+                        val target = (firstRow + if (top < -dp(cellHeightDp / 2)) 1 else 0)
+                            .coerceIn(0, rows - 1)
+                        if (top != 0 || firstRow != target) {
+                            snappedForGesture = true
+                            grid.post {
+                                if (!expanded && suggestions === bar) {
+                                    grid.setSelection(target * columns)
+                                    pageIndicator.text = "${target + 1} de $rows"
+                                    pageIndicator.contentDescription =
+                                        "Página ${target + 1} de $rows"
+                                }
+                            }
+                        }
+                    }
+                    updatePageIndicator()
+                }
+            }
+        })
 
         fun setExpanded(value: Boolean) {
             if (!canExpand) return
@@ -762,25 +837,21 @@ class StickerFloatingPicker(
             expandButton.contentDescription = if (value)
                 "Contraer sugerencias de ${matchedEmoji}"
                 else "Expandir sugerencias de ${matchedEmoji}"
-            // The bottom edge stays attached above the keyboard. Limit the
-            // upward expansion to the visible area and show a scrollable grid
-            // for any additional rows beyond that height.
+            // Exact row height prevents a few pixels of the next row from
+            // appearing in the collapsed strip. Expanded mode reveals up
+            // to five full rows, and remains scrollable beyond that.
             val spaceAboveDp = unDp(context.resources.displayMetrics.heightPixels -
                 params.y) - 52
-            val wantedDp = 64 + (rows - 1) * 52 + 24
+            val expandedRows = rows.coerceAtMost(5)
+            val wantedDp = 8 + 24 + expandedRows * cellHeightDp +
+                (expandedRows - 1) * 4
             params.height = dp(if (value)
-                wantedDp.coerceAtMost(312).coerceAtMost(spaceAboveDp.coerceAtLeast(92))
-                else 64)
-            try { windows.updateViewLayout(bar, params) } catch (_: Exception) {}
+                wantedDp.coerceAtMost(300).coerceAtMost(spaceAboveDp.coerceAtLeast(56))
+                else 56)
+            try { windows.updateViewLayout(bar, params) } catch (_: Exception) { }
+            updatePageIndicator()
         }
         expandButton.setOnClickListener { setExpanded(!expanded) }
-
-        val close = label("×", 22f, muted).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "Cerrar sugerencias"
-            setOnClickListener { hideSuggestions() }
-        }
-        row.addView(close, LinearLayout.LayoutParams(dp(26), -1))
 
         var yStart = 0f
         var originY = 0
