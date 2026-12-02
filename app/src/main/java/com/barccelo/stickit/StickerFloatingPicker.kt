@@ -802,14 +802,15 @@ class StickerFloatingPicker(
                 "Página $displayed de $rows. Desliza arriba o abajo para cambiar"
         }
 
+        var requestedPage = 0
         fun updatePageIndicator() {
-            setPageText(grid.firstVisiblePosition / columns + 1)
+            requestedPage = (grid.firstVisiblePosition / columns).coerceIn(0, rows - 1)
+            setPageText(requestedPage + 1)
         }
 
         // Swiping on the indicator itself now navigates the same rows as
         // swiping over the thumbnails. A tap also advances one row, wrapping
         // around after the last row, for one-handed use.
-        var requestedPage = 0
         fun goToPage(next: Int) {
             requestedPage = next.coerceIn(0, rows - 1)
             grid.setSelectionFromTop(requestedPage * columns, 0)
@@ -825,7 +826,9 @@ class StickerFloatingPicker(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartY = event.rawY
-                    touchStartPage = grid.firstVisiblePosition / columns
+                    touchStartPage = (grid.firstVisiblePosition / columns)
+                        .coerceIn(0, rows - 1)
+                    requestedPage = touchStartPage
                     indicatorDragged = false
                     true
                 }
