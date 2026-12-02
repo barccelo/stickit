@@ -668,10 +668,10 @@ class StickerFloatingPicker(
             y = dp(ShortcutSettings.suggestY(context))
         }
 
-        val header = label("\${matchedEmoji} · $" + "{stickers.size} stickers", 12f, muted).apply {
+        val header = label("${matchedEmoji} · ${stickers.size} stickers", 12f, muted).apply {
             visibility = View.GONE
             setPadding(dp(23), 0, 0, 0)
-            contentDescription = "Stickers de la etiqueta $" + "{matchedEmoji}"
+            contentDescription = "Stickers de la etiqueta ${matchedEmoji}"
         }
         bar.addView(header, LinearLayout.LayoutParams(-1, dp(24)))
 
@@ -716,7 +716,7 @@ class StickerFloatingPicker(
                 (image.drawable as? AnimatedImageDrawable)?.stop()
                 image.setImageDrawable(null)
                 val sticker = stickers[position]
-                image.contentDescription = "Enviar sugerencia: $" + "{sticker.name}"
+                image.contentDescription = "Enviar sugerencia: ${sticker.name}"
                 try {
                     val drawable = ImageDecoder.decodeDrawable(
                         ImageDecoder.createSource(store.stickerFile(sticker)))
@@ -737,7 +737,7 @@ class StickerFloatingPicker(
         val expandButton = label("⤢", 21f, accent).apply {
             gravity = Gravity.CENTER
             visibility = if (canExpand) View.VISIBLE else View.GONE
-            contentDescription = "Expandir $" + "{stickers.size} stickers de $" + "{matchedEmoji}"
+            contentDescription = "Expandir ${stickers.size} stickers de ${matchedEmoji}"
         }
         row.addView(expandButton, LinearLayout.LayoutParams(dp(29), -1))
 
@@ -747,8 +747,8 @@ class StickerFloatingPicker(
             header.visibility = if (value) View.VISIBLE else View.GONE
             expandButton.text = if (value) "⤡" else "⤢"
             expandButton.contentDescription = if (value)
-                "Contraer sugerencias de $" + "{matchedEmoji}"
-                else "Expandir sugerencias de $" + "{matchedEmoji}"
+                "Contraer sugerencias de ${matchedEmoji}"
+                else "Expandir sugerencias de ${matchedEmoji}"
             // The bottom edge stays attached above the keyboard. Limit the
             // upward expansion to the visible area and show a scrollable grid
             // for any additional rows beyond that height.
