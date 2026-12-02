@@ -624,8 +624,10 @@ class StickerFloatingPicker(
     }
 
     /**
-     * Compact draggable suggestion strip. Its position, including vertical
-     * offset above the keyboard, is saved per device, never per conversation.
+     * Full-width floating suggestion strip. The collapsed strip shows one
+     * row while its GridView can scroll vertically through ALL matched items.
+     * Expanding reveals more rows of the SAME match; it never opens the
+     * unfiltered STK library or steals keyboard focus from WhatsApp.
      */
     fun showSuggestions(matchedEmoji: String, stickers: List<Sticker>,
         removeEmoji: (() -> Boolean)? = null) {
@@ -633,18 +635,28 @@ class StickerFloatingPicker(
             hideSuggestions()
             return
         }
-        val latest = matchedEmoji + ":" + stickers.take(5).joinToString { it.id.toString() }
+        // Include all IDs, not just the first five: newly added stickers at
+        // the end of the matched set must also refresh the strip.
+        val latest = matchedEmoji + ":" + stickers.joinToString(",") { it.id.toString() }
         if (suggestions != null && latest == suggestionSignature) return
         hideSuggestions()
+
+        val screenWidthDp = unDp(context.resources.displayMetrics.widthPixels)
+        // Reserve room for drag, expand and close buttons. Six columns fit
+        // typical 360dp phone widths; narrower screens shrink adaptively.
+        val availableGridWidthDp = (screenWidthDp - 92).coerceAtLeast(150)
+        val columns = (availableGridWidthDp / 44).coerceIn(3, 8)
+        val rows = (stickers.size + columns - 1) / columns
+        val canExpand = rows > 1
+
         val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), dp(6), dp(7), dp(6))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(3))
             background = shape(panelBg, 19, edge)
             elevation = dp(4).toFloat()
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             dp(64),
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -652,60 +664,135 @@ class StickerFloatingPicker(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            x = dp(ShortcutSettings.suggestX(context))
+            x = 0 // Always occupy the available width, independent of old X offsets.
             y = dp(ShortcutSettings.suggestY(context))
         }
+
+        val header = label("\${matchedEmoji} · $" + "{stickers.size} stickers", 12f, muted).apply {
+            visibility = View.GONE
+            setPadding(dp(23), 0, 0, 0)
+            contentDescription = "Stickers de la etiqueta $" + "{matchedEmoji}"
+        }
+        bar.addView(header, LinearLayout.LayoutParams(-1, dp(24)))
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bar.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+
         val grab = label("⋮⋮", 18f, muted).apply {
             gravity = Gravity.CENTER
-            contentDescription = "Mover sugerencias de stickers"
+            contentDescription = "Mover sugerencias verticalmente"
         }
-        bar.addView(grab, LinearLayout.LayoutParams(dp(22), -1))
-        var xStart = 0f
-        var yStart = 0f
-        var originX = 0
-        var originY = 0
-        grab.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    xStart = event.rawX; yStart = event.rawY
-                    originX = params.x; originY = params.y
+        row.addView(grab, LinearLayout.LayoutParams(dp(21), -1))
+
+        val grid = android.widget.GridView(context).apply {
+            numColumns = columns
+            verticalSpacing = dp(4)
+            horizontalSpacing = dp(3)
+            stretchMode = android.widget.GridView.STRETCH_COLUMN_WIDTH
+            setPadding(0, dp(2), 0, dp(2))
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+            selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        // Recycling prevents dozens of animated GIFs from being decoded at
+        // once when a label matches a large library.
+        grid.adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = stickers.size
+            override fun getItem(position: Int): Any = stickers[position]
+            override fun getItemId(position: Int) = stickers[position].id
+
+            override fun getView(position: Int, convertView: View?,
+                parent: android.view.ViewGroup): View {
+                val image = (convertView as? ImageView) ?: ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(3), dp(3), dp(3), dp(3))
+                    background = shape(tileBg, 12)
+                    layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(48))
+                }
+                (image.drawable as? AnimatedImageDrawable)?.stop()
+                image.setImageDrawable(null)
+                val sticker = stickers[position]
+                image.contentDescription = "Enviar sugerencia: $" + "{sticker.name}"
+                try {
+                    val drawable = ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(store.stickerFile(sticker)))
+                    image.setImageDrawable(drawable)
+                    (drawable as? AnimatedImageDrawable)?.start()
+                } catch (_: Exception) { }
+                image.setOnClickListener { copyAndClose(sticker, removeEmoji) }
+                image.setOnLongClickListener {
+                    showStickerActions(image, sticker)
                     true
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val available = context.resources.displayMetrics.widthPixels
-                    params.x = (originX + (event.rawX - xStart).roundToInt())
-                        .coerceIn(0, (available - dp(100)).coerceAtLeast(0))
-                    params.y = (originY - (event.rawY - yStart).roundToInt())
-                        .coerceIn(0, context.resources.displayMetrics.heightPixels - dp(80))
-                    try { windows.updateViewLayout(bar, params) } catch (_: Exception) {}
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    ShortcutSettings.saveSuggestionPosition(
-                        context, unDp(params.x), unDp(params.y))
-                    true
-                }
-                else -> false
+                return image
             }
         }
-        stickers.take(5).forEach { sticker ->
-            val view = imageView(sticker)
-            view.contentDescription = "Copiar sugerencia: ${sticker.name}"
-            view.setOnClickListener { copyAndClose(sticker, removeEmoji) }
-            view.setOnLongClickListener {
-                showStickerActions(view, sticker)
-                true
-            }
-            bar.addView(view, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
-                setMargins(dp(3), 0, dp(3), 0)
-            })
+        row.addView(grid, LinearLayout.LayoutParams(0, -1, 1f))
+
+        var expanded = false
+        val expandButton = label("⤢", 21f, accent).apply {
+            gravity = Gravity.CENTER
+            visibility = if (canExpand) View.VISIBLE else View.GONE
+            contentDescription = "Expandir $" + "{stickers.size} stickers de $" + "{matchedEmoji}"
         }
+        row.addView(expandButton, LinearLayout.LayoutParams(dp(29), -1))
+
+        fun setExpanded(value: Boolean) {
+            if (!canExpand) return
+            expanded = value
+            header.visibility = if (value) View.VISIBLE else View.GONE
+            expandButton.text = if (value) "⤡" else "⤢"
+            expandButton.contentDescription = if (value)
+                "Contraer sugerencias de $" + "{matchedEmoji}"
+                else "Expandir sugerencias de $" + "{matchedEmoji}"
+            // The bottom edge stays attached above the keyboard. Limit the
+            // upward expansion to the visible area and show a scrollable grid
+            // for any additional rows beyond that height.
+            val spaceAboveDp = unDp(context.resources.displayMetrics.heightPixels -
+                params.y) - 52
+            val wantedDp = 64 + (rows - 1) * 52 + 24
+            params.height = dp(if (value)
+                wantedDp.coerceAtMost(312).coerceAtMost(spaceAboveDp.coerceAtLeast(92))
+                else 64)
+            try { windows.updateViewLayout(bar, params) } catch (_: Exception) {}
+        }
+        expandButton.setOnClickListener { setExpanded(!expanded) }
+
         val close = label("×", 22f, muted).apply {
             gravity = Gravity.CENTER
             contentDescription = "Cerrar sugerencias"
             setOnClickListener { hideSuggestions() }
         }
-        bar.addView(close, LinearLayout.LayoutParams(dp(28), -1))
+        row.addView(close, LinearLayout.LayoutParams(dp(26), -1))
+
+        var yStart = 0f
+        var originY = 0
+        grab.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    yStart = event.rawY
+                    originY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val available = context.resources.displayMetrics.heightPixels
+                    params.y = (originY - (event.rawY - yStart).roundToInt())
+                        .coerceIn(0, (available - params.height - dp(28)).coerceAtLeast(0))
+                    try { windows.updateViewLayout(bar, params) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ShortcutSettings.saveSuggestionPosition(context, 0, unDp(params.y))
+                    true
+                }
+                else -> false
+            }
+        }
+
         try {
             windows.addView(bar, params)
             suggestions = bar
