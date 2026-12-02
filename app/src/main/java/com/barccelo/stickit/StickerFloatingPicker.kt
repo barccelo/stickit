@@ -631,14 +631,20 @@ class StickerFloatingPicker(
      * further rows; the indicator tracks the page and the expand control
      * opens more rows of the same tag without entering the full library.
      */
-    fun showSuggestions(matchedEmoji: String, stickers: List<Sticker>,
+    fun showSuggestions(matchedEmoji: String, suggestedStickers: List<Sticker>,
         removeEmoji: (() -> Boolean)? = null) {
+        // A missing file used to count as a page entry even though its tile
+        // could not render. Only count actual, readable sticker files; never
+        // mutate the saved library or hide valid tags.
+        val stickers = suggestedStickers.distinctBy { it.id }.filter {
+            val file = store.stickerFile(it)
+            file.isFile && file.length() > 0L
+        }
         if (isOpen || stickers.isEmpty()) {
             hideSuggestions()
             return
         }
-        // Include all IDs, not just the first five: newly added stickers at
-        // the end of the matched set must also refresh the strip.
+        // The visible list drives the adapter, row count and signature alike.
         val latest = matchedEmoji + ":" + stickers.joinToString(",") { it.id.toString() }
         if (suggestions != null && latest == suggestionSignature) return
         hideSuggestions()
@@ -774,7 +780,7 @@ class StickerFloatingPicker(
             gravity = Gravity.CENTER
             visibility = if (canExpand) View.VISIBLE else View.GONE
             maxLines = 1
-            contentDescription = "Página 1 de $rows"
+            contentDescription = "Página 1 de $rows. Desliza arriba o abajo para cambiar"
         }
         row.addView(pageIndicator, LinearLayout.LayoutParams(
             if (canExpand) dp(indicatorWidthDp) else 0, -1))
@@ -788,11 +794,68 @@ class StickerFloatingPicker(
         row.addView(expandButton, LinearLayout.LayoutParams(
             if (canExpand) dp(expandWidthDp) else 0, -1))
 
-        fun updatePageIndicator() {
+        fun setPageText(page: Int) {
             if (!canExpand) return
-            val page = (grid.firstVisiblePosition / columns + 1).coerceIn(1, rows)
-            pageIndicator.text = "$page de $rows"
-            pageIndicator.contentDescription = "Página $page de $rows"
+            val displayed = page.coerceIn(1, rows)
+            pageIndicator.text = "$displayed de $rows"
+            pageIndicator.contentDescription =
+                "Página $displayed de $rows. Desliza arriba o abajo para cambiar"
+        }
+
+        fun updatePageIndicator() {
+            setPageText(grid.firstVisiblePosition / columns + 1)
+        }
+
+        // Swiping on the indicator itself now navigates the same rows as
+        // swiping over the thumbnails. A tap also advances one row, wrapping
+        // around after the last row, for one-handed use.
+        var requestedPage = 0
+        fun goToPage(next: Int) {
+            requestedPage = next.coerceIn(0, rows - 1)
+            grid.setSelectionFromTop(requestedPage * columns, 0)
+            setPageText(requestedPage + 1)
+        }
+        var touchStartY = 0f
+        var touchStartPage = 0
+        var indicatorDragged = false
+        pageIndicator.setOnClickListener {
+            goToPage((grid.firstVisiblePosition / columns + 1) % rows)
+        }
+        pageIndicator.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchStartY = event.rawY
+                    touchStartPage = grid.firstVisiblePosition / columns
+                    indicatorDragged = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val delta = (touchStartY - event.rawY) / dp(28).toFloat()
+                    val step = delta.toInt()
+                    if (step != 0) {
+                        indicatorDragged = true
+                        val target = (touchStartPage + step).coerceIn(0, rows - 1)
+                        if (target != requestedPage) goToPage(target)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!indicatorDragged) {
+                        val delta = touchStartY - event.rawY
+                        val threshold = dp(18)
+                        if (delta > threshold) {
+                            goToPage((touchStartPage + 1).coerceAtMost(rows - 1))
+                        } else if (delta < -threshold) {
+                            goToPage((touchStartPage - 1).coerceAtLeast(0))
+                        } else {
+                            view.performClick()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
         }
         var snappedForGesture = false
         grid.setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -817,9 +880,7 @@ class StickerFloatingPicker(
                             grid.post {
                                 if (!expanded && suggestions === bar) {
                                     grid.setSelection(target * columns)
-                                    pageIndicator.text = "${target + 1} de $rows"
-                                    pageIndicator.contentDescription =
-                                        "Página ${target + 1} de $rows"
+                                    setPageText(target + 1)
                                 }
                             }
                         }
