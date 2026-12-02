@@ -412,11 +412,12 @@ class StickerShortcutService : AccessibilityService() {
                     clazz.contains("Overview", ignoreCase = true))
             if (target in homePackages || launcherIsForeground() || overview) {
                 closeFloatingWindows()
-            } else if (picker.hasSuggestions && suggestionSawIme &&
+            } else if (picker.hasSuggestions &&
                 event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                ShortcutSettings.isAllowedApp(event.packageName) &&
-                !imeWindowVisible()) {
-                // Back can also navigate within WhatsApp after the IME closes.
+                ShortcutSettings.isAllowedApp(event.packageName)) {
+                // Back may navigate within WhatsApp without a hardware key
+                // event, even when the IME was not shown. A new chat/window
+                // state is no longer the same suggestion context.
                 picker.hideSuggestions()
                 stopSuggestionWatch()
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
