@@ -51,6 +51,7 @@ class StickerFloatingPicker(
     private var sortPopupOpen = false
 
     val isOpen: Boolean get() = picker != null
+    val hasSuggestions: Boolean get() = suggestions != null
 
     private val dark: Boolean get() = AppearanceSettings.isDark(context)
     private val ink: Int get() = if (dark) Color.rgb(240, 242, 250)
@@ -649,7 +650,18 @@ class StickerFloatingPicker(
         val rows = (stickers.size + columns - 1) / columns
         val canExpand = rows > 1
 
-        val bar = LinearLayout(context).apply {
+        val bar = object : LinearLayout(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                // A non-focusable overlay does not receive ordinary Back keys.
+                // Outside taps, however, can dismiss it without stealing focus
+                // from WhatsApp or Gboard and still reach the underlying app.
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    hideSuggestions()
+                    return true
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6), dp(3), dp(6), dp(3))
             background = shape(panelBg, 19, edge)
@@ -660,7 +672,8 @@ class StickerFloatingPicker(
             dp(64),
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
