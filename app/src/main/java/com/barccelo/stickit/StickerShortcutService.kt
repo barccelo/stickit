@@ -452,7 +452,7 @@ class StickerShortcutService : AccessibilityService() {
         val matches = chosen.second.sortedWith(
             compareByDescending<Sticker> { it.favorite }
                 .thenByDescending { it.lastUsed }
-                .thenByDescending { it.uses }).take(5)
+                .thenByDescending { it.uses })
         picker.showSuggestions(chosen.first, matches) {
             removeSuggestion(chosen.first)
         }
