@@ -74,6 +74,56 @@ class StickerShortcutService : AccessibilityService() {
         navigationHandler.removeCallbacks(navigationWatchdog)
         navigationHandler.postDelayed(navigationWatchdog, 200L)
     }
+
+    // The suggestion bar deliberately remains NOT_FOCUSABLE so that Gboard and
+    // WhatsApp retain input focus. The Back gesture therefore goes to WhatsApp
+    // or to the IME, not to the overlay. When Back hides the keyboard, close
+    // the suggestions in response to that visible IME window disappearing.
+    private var suggestionSawIme = false
+    private var suggestionImeGoneSince = 0L
+    private fun imeWindowVisible(): Boolean = try {
+        windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    } catch (_: Exception) { false }
+
+    private fun stopSuggestionWatch() {
+        navigationHandler.removeCallbacks(suggestionWatchdog)
+        suggestionSawIme = false
+        suggestionImeGoneSince = 0L
+    }
+
+    private val suggestionWatchdog = object : Runnable {
+        override fun run() {
+            if (!::picker.isInitialized || !picker.hasSuggestions) {
+                stopSuggestionWatch()
+                return
+            }
+            if (launcherIsForeground()) {
+                closeFloatingWindows()
+                return
+            }
+            if (imeWindowVisible()) {
+                suggestionSawIme = true
+                suggestionImeGoneSince = 0L
+            } else if (suggestionSawIme) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (suggestionImeGoneSince == 0L) {
+                    suggestionImeGoneSince = now
+                } else if (now - suggestionImeGoneSince >= 150L) {
+                    picker.hideSuggestions()
+                    stopSuggestionWatch()
+                    return
+                }
+            }
+            navigationHandler.postDelayed(this, 100L)
+        }
+    }
+
+    private fun watchSuggestions() {
+        navigationHandler.removeCallbacks(suggestionWatchdog)
+        suggestionSawIme = imeWindowVisible()
+        suggestionImeGoneSince = 0L
+        navigationHandler.postDelayed(suggestionWatchdog, 100L)
+    }
     private fun launcherIsForeground(): Boolean {
         if (rootInActiveWindow?.packageName?.toString() in homePackages) return true
         return try {
@@ -86,6 +136,7 @@ class StickerShortcutService : AccessibilityService() {
     }
     private fun closeFloatingWindows() {
         navigationHandler.removeCallbacks(navigationWatchdog)
+        stopSuggestionWatch()
         picker.dismiss()
         OverlayService.dismissOpenPicker()
         lastChatPackage = null
@@ -338,6 +389,16 @@ class StickerShortcutService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !::picker.isInitialized) return
+        // Some Samsung builds do not deliver ACTION_OUTSIDE to accessibility
+        // overlays. Treat a genuine click in WhatsApp as a fallback outside
+        // tap without inspecting the clicked view's text or touching the IME.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (picker.hasSuggestions && ShortcutSettings.isAllowedApp(event.packageName)) {
+                picker.hideSuggestions()
+                stopSuggestionWatch()
+            }
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             val target = event.packageName?.toString().orEmpty()
@@ -351,6 +412,14 @@ class StickerShortcutService : AccessibilityService() {
                     clazz.contains("Overview", ignoreCase = true))
             if (target in homePackages || launcherIsForeground() || overview) {
                 closeFloatingWindows()
+            } else if (picker.hasSuggestions &&
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                ShortcutSettings.isAllowedApp(event.packageName)) {
+                // Back may navigate within WhatsApp without a hardware key
+                // event, even when the IME was not shown. A new chat/window
+                // state is no longer the same suggestion context.
+                picker.hideSuggestions()
+                stopSuggestionWatch()
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val top = rootInActiveWindow?.packageName
                 if (top != null && !ShortcutSettings.isAllowedApp(top) &&
@@ -456,15 +525,18 @@ class StickerShortcutService : AccessibilityService() {
         picker.showSuggestions(chosen.first, matches) {
             removeSuggestion(chosen.first)
         }
+        if (picker.hasSuggestions) watchSuggestions()
     }
 
     override fun onInterrupt() {
         navigationHandler.removeCallbacks(navigationWatchdog)
+        stopSuggestionWatch()
         if (::picker.isInitialized) picker.dismiss()
     }
 
     override fun onDestroy() {
         navigationHandler.removeCallbacks(navigationWatchdog)
+        stopSuggestionWatch()
         handoffSequence?.let { StickerImeHandoff.cancel(it) }
         handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
