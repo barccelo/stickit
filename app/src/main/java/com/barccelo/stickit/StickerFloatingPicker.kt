@@ -801,6 +801,24 @@ class StickerFloatingPicker(
             }
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
                 if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+                    if (canExpand && !expanded) {
+                        // Settle on whole rows so a stopped swipe cannot leave
+                        // the edge of the next row visible in the compact bar.
+                        val top = grid.getChildAt(0)?.top ?: 0
+                        val firstRow = grid.firstVisiblePosition / columns
+                        val target = (firstRow + if (top < -dp(cellHeightDp / 2)) 1 else 0)
+                            .coerceIn(0, rows - 1)
+                        if (top != 0 || firstRow != target) {
+                            grid.post {
+                                if (!expanded && suggestions === bar) {
+                                    grid.setSelection(target * columns)
+                                    pageIndicator.text = "${target + 1} de $rows"
+                                    pageIndicator.contentDescription =
+                                        "Página ${target + 1} de $rows"
+                                }
+                            }
+                        }
+                    }
                     updatePageIndicator()
                 }
             }
