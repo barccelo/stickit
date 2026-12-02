@@ -9,9 +9,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Keep release builds separate from PR validation. A delayed PR event
+# must never cancel an in-progress signed APK publication on main.
 concurrency:
-  group: stickit-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  group: stickit-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
