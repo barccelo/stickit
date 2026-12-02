@@ -794,14 +794,18 @@ class StickerFloatingPicker(
             pageIndicator.text = "$page de $rows"
             pageIndicator.contentDescription = "Página $page de $rows"
         }
+        var snappedForGesture = false
         grid.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScroll(view: AbsListView?, firstVisibleItem: Int,
                 visibleItemCount: Int, totalItemCount: Int) {
                 updatePageIndicator()
             }
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
+                if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) {
+                    snappedForGesture = false
+                }
                 if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
-                    if (canExpand && !expanded) {
+                    if (canExpand && !expanded && !snappedForGesture) {
                         // Settle on whole rows so a stopped swipe cannot leave
                         // the edge of the next row visible in the compact bar.
                         val top = grid.getChildAt(0)?.top ?: 0
@@ -809,6 +813,7 @@ class StickerFloatingPicker(
                         val target = (firstRow + if (top < -dp(cellHeightDp / 2)) 1 else 0)
                             .coerceIn(0, rows - 1)
                         if (top != 0 || firstRow != target) {
+                            snappedForGesture = true
                             grid.post {
                                 if (!expanded && suggestions === bar) {
                                     grid.setSelection(target * columns)
