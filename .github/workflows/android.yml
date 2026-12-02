@@ -95,11 +95,21 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             test "$TAG" = "$GITHUB_REF_NAME" || { echo "::error::Tag must equal $TAG"; exit 1; }
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists. Nothing to publish."
-            exit 0
-          fi
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           cp "$APK" "stickit-$TAG.apk"
-          gh release create "$TAG" "stickit-$TAG.apk" --target "$GITHUB_SHA" --title "Stickit $TAG" --generate-notes
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release view "$TAG" --json assets --jq '.assets[].name' |
+                grep -Fxq "stickit-$TAG.apk"; then
+              echo "Release $TAG and its signed APK already exist."
+              exit 0
+            fi
+            echo "Release $TAG exists without its APK; repairing the asset."
+            gh release upload "$TAG" "stickit-$TAG.apk" --clobber
+          else
+            gh release create "$TAG" "stickit-$TAG.apk" --target "$GITHUB_SHA" --title "Stickit $TAG" --generate-notes
+          fi
+          # Never mark publication successful unless Obtainium's exact APK
+          # asset is actually discoverable in the GitHub Release.
+          gh release view "$TAG" --json assets --jq '.assets[].name' |
+            grep -Fxq "stickit-$TAG.apk"
