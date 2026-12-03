@@ -27,6 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -724,7 +725,72 @@ class StickerFloatingPicker(
         }
         row.addView(grab, LinearLayout.LayoutParams(dp(grabWidthDp), -1))
 
-        val grid = android.widget.GridView(context).apply {
+        // Intercept vertical drags before GridView's native free scrolling or
+        // fling can run. A gesture changes exactly one row on release, while
+        // ordinary taps and long presses still reach the sticker thumbnails.
+        var onGridRowSwipe: ((Int) -> Unit)? = null
+        val grid = object : android.widget.GridView(context) {
+            private var downX = 0f
+            private var downY = 0f
+            private var pagingSwipe = false
+
+            private fun isVerticalDrag(event: MotionEvent): Boolean {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                return abs(dy) >= dp(16) && abs(dy) > abs(dx)
+            }
+
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                if (!canExpand) return super.onInterceptTouchEvent(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                        pagingSwipe = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (pagingSwipe || isVerticalDrag(event)) {
+                            pagingSwipe = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pagingSwipe = false
+                }
+                // Do not hand movements to AbsListView: its touch scrolling
+                // would move several rows and can leave a partial row visible.
+                return false
+            }
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (!canExpand) return super.onTouchEvent(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                        pagingSwipe = false
+                        return super.onTouchEvent(event)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (isVerticalDrag(event)) pagingSwipe = true
+                        // Consume movement; never start native drag or fling.
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (pagingSwipe) {
+                            val delta = downY - event.y
+                            if (abs(delta) >= dp(16)) {
+                                onGridRowSwipe?.invoke(if (delta > 0) 1 else -1)
+                            }
+                            pagingSwipe = false
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> pagingSwipe = false
+                }
+                return super.onTouchEvent(event)
+            }
+        }.apply {
             numColumns = columns
             verticalSpacing = dp(4)
             horizontalSpacing = dp(cellSpacingDp)
@@ -735,7 +801,7 @@ class StickerFloatingPicker(
             isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = false
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
         // Recycling prevents dozens of animated GIFs from being decoded at
         // once when a label matches a large library.
@@ -808,51 +874,50 @@ class StickerFloatingPicker(
             setPageText(requestedPage + 1)
         }
 
-        // Swiping on the indicator itself now navigates the same rows as
-        // swiping over the thumbnails. A tap also advances one row, wrapping
-        // around after the last row, for one-handed use.
+        // Expanded mode can display several complete rows at once. The last
+        // selectable starting row must leave the visible rows on screen.
+        fun lastStartRow(): Int {
+            if (!expanded || grid.height <= 0) return rows - 1
+            val rowStride = dp(cellHeightDp + 4)
+            val fullyVisibleRows = ((grid.height + dp(4)) / rowStride)
+                .coerceIn(1, rows)
+            return (rows - fullyVisibleRows).coerceAtLeast(0)
+        }
+
+        // Every swipe, regardless of its speed or length, moves one row.
+        // Tapping the indicator advances one row and wraps at the end.
         fun goToPage(next: Int) {
-            requestedPage = next.coerceIn(0, rows - 1)
+            requestedPage = next.coerceIn(0, lastStartRow())
             grid.setSelectionFromTop(requestedPage * columns, 0)
             setPageText(requestedPage + 1)
         }
+        onGridRowSwipe = { direction ->
+            val current = (grid.firstVisiblePosition / columns).coerceIn(0, rows - 1)
+            goToPage(current + direction)
+        }
+
         var touchStartY = 0f
         var touchStartPage = 0
-        var indicatorDragged = false
         pageIndicator.setOnClickListener {
-            goToPage((grid.firstVisiblePosition / columns + 1) % rows)
+            val current = (grid.firstVisiblePosition / columns)
+                .coerceIn(0, lastStartRow())
+            goToPage((current + 1) % (lastStartRow() + 1))
         }
         pageIndicator.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartY = event.rawY
                     touchStartPage = (grid.firstVisiblePosition / columns)
-                        .coerceIn(0, rows - 1)
-                    requestedPage = touchStartPage
-                    indicatorDragged = false
+                        .coerceIn(0, lastStartRow())
                     true
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val delta = (touchStartY - event.rawY) / dp(28).toFloat()
-                    val step = delta.toInt()
-                    if (step != 0) {
-                        indicatorDragged = true
-                        val target = (touchStartPage + step).coerceIn(0, rows - 1)
-                        if (target != requestedPage) goToPage(target)
-                    }
-                    true
-                }
+                MotionEvent.ACTION_MOVE -> true
                 MotionEvent.ACTION_UP -> {
-                    if (!indicatorDragged) {
-                        val delta = touchStartY - event.rawY
-                        val threshold = dp(18)
-                        if (delta > threshold) {
-                            goToPage((touchStartPage + 1).coerceAtMost(rows - 1))
-                        } else if (delta < -threshold) {
-                            goToPage((touchStartPage - 1).coerceAtLeast(0))
-                        } else {
-                            view.performClick()
-                        }
+                    val delta = touchStartY - event.rawY
+                    if (abs(delta) >= dp(16)) {
+                        goToPage(touchStartPage + if (delta > 0) 1 else -1)
+                    } else {
+                        view.performClick()
                     }
                     true
                 }
@@ -860,34 +925,13 @@ class StickerFloatingPicker(
                 else -> false
             }
         }
-        var snappedForGesture = false
         grid.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScroll(view: AbsListView?, firstVisibleItem: Int,
                 visibleItemCount: Int, totalItemCount: Int) {
                 updatePageIndicator()
             }
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
-                if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) {
-                    snappedForGesture = false
-                }
                 if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
-                    if (canExpand && !expanded && !snappedForGesture) {
-                        // Settle on whole rows so a stopped swipe cannot leave
-                        // the edge of the next row visible in the compact bar.
-                        val top = grid.getChildAt(0)?.top ?: 0
-                        val firstRow = grid.firstVisiblePosition / columns
-                        val target = (firstRow + if (top < -dp(cellHeightDp / 2)) 1 else 0)
-                            .coerceIn(0, rows - 1)
-                        if (top != 0 || firstRow != target) {
-                            snappedForGesture = true
-                            grid.post {
-                                if (!expanded && suggestions === bar) {
-                                    grid.setSelection(target * columns)
-                                    setPageText(target + 1)
-                                }
-                            }
-                        }
-                    }
                     updatePageIndicator()
                 }
             }
