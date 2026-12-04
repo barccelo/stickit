@@ -32,6 +32,8 @@ internal object StickerSendWebp {
     private const val MAX_WEBP_BYTES = 500_000L
     private const val MAX_STICKER_DURATION_MS = 10_000
     private const val MAX_SOURCE_BYTES = 20_000_000L
+    // Older send.webp caches used quality 65 or below and must be re-encoded.
+    private const val SEND_CACHE_REVISION = "high-fidelity-v2"
 
     private fun sourceWebp(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.source.webp")
@@ -39,6 +41,8 @@ internal object StickerSendWebp {
         File(gif.parentFile, "${gif.nameWithoutExtension}.source.gif")
     private fun cached(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.send.webp")
+    private fun cacheRevision(gif: File): File =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.send.rev")
 
     /**
      * A source WebP can be any dimensions/size (e.g. gallery imports).
@@ -53,6 +57,8 @@ internal object StickerSendWebp {
         val output = cached(gif)
         return output.takeIf {
             it.lastModified() >= raw.lastModified() &&
+                runCatching { cacheRevision(gif).readText() }.getOrNull() ==
+                    SEND_CACHE_REVISION &&
                 isStickerCompatible(it)
         }
     }
@@ -119,11 +125,25 @@ internal object StickerSendWebp {
                 return null
             }
 
-            for ((quality, frameCap) in listOf(65f to 110, 45f to 75, 30f to 46)) {
+            // Lettering and solid colors suffer from the previous lossy
+            // settings. Try lossless and higher-quality WebP at the original
+            // timing. Reduce sampling only when required by the 500 KB cap.
+            data class Attempt(val lossless: Boolean, val quality: Float, val frames: Int)
+            val attempts = buildList {
+                if (header.numFrames <= 90 && durationMs <= 4_000)
+                    add(Attempt(true, 100f, 110))
+                add(Attempt(false, 95f, 110))
+                add(Attempt(false, 85f, 110))
+                add(Attempt(false, 75f, 110))
+                add(Attempt(false, 65f, 110))
+                add(Attempt(false, 50f, 75))
+                add(Attempt(false, 30f, 46))
+            }
+            for (attempt in attempts) {
                 temporary.delete()
                 try {
                     encodeAnimated(context, bytes, header, delays, durationMs,
-                        quality, frameCap, temporary)
+                        attempt.quality, attempt.frames, temporary, attempt.lossless)
                     if (isStickerCompatible(temporary))
                         return publish(temporary, final)
                 } catch (_: Exception) { }
@@ -141,6 +161,10 @@ internal object StickerSendWebp {
             Files.move(temp.toPath(), output.toPath(),
                 StandardCopyOption.REPLACE_EXISTING)
         }
+        // A missing revision triggers lazy regeneration of old GIFs without
+        // asking the user to reimport or losing saved tags.
+        File(output.parentFile, "${output.nameWithoutExtension}.rev")
+            .writeText(SEND_CACHE_REVISION)
         return output
     }
 
@@ -170,7 +194,8 @@ internal object StickerSendWebp {
 
     private fun encodeAnimated(context: Context, bytes: ByteArray,
         header: GifHeader, delays: List<Int>, durationMs: Int,
-        quality: Float, frameCap: Int, output: File) {
+        quality: Float, frameCap: Int, output: File,
+        lossless: Boolean = false) {
         val samples = GifFrameTiming.samples(durationMs, frameCap = frameCap)
         val selection = GifFrameTiming.sourceIndicesFor(delays,
             samples.map {
@@ -179,14 +204,16 @@ internal object StickerSendWebp {
             })
         val reader = decoder(bytes, header)
         val encoder = WebPAnimEncoder(context, SIDE, SIDE,
-            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = true,
+            WebPAnimEncoderOptions(minimizeSize = true, allowMixed = !lossless,
                 animParams = WebPMuxAnimParams(
                     backgroundColor = Color.TRANSPARENT, loopCount = 0)))
         try {
             encoder.configure(WebPConfig(
-                lossless = WebPConfig.COMPRESSION_LOSSY,
-                quality = quality, method = 3,
-                alphaQuality = 90, threadLevel = 1),
+                lossless = if (lossless) WebPConfig.COMPRESSION_LOSSLESS
+                    else WebPConfig.COMPRESSION_LOSSY,
+                quality = quality, method = 4,
+                alphaQuality = 100, threadLevel = 1,
+                useSharpYUV = !lossless),
                 WebPPreset.WEBP_PRESET_PICTURE)
             var outputIndex = 0
             for (inputIndex in 0..selection.last()) {
