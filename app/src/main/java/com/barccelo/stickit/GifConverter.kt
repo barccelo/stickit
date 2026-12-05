@@ -118,7 +118,6 @@ object GifConverter {
             File(folder, "${destination.nameWithoutExtension}.source.webp").delete()
             File(folder, "${destination.nameWithoutExtension}.still").delete()
             File(folder, "${destination.nameWithoutExtension}.send.webp").delete()
-            File(folder, "${destination.nameWithoutExtension}.send.rev").delete()
             File(folder, "${destination.nameWithoutExtension}.sending.pending.webp").delete()
             throw error
         }
