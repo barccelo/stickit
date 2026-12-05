@@ -148,6 +148,21 @@ internal object StickerSendWebp {
                         return publish(temporary, final)
                 } catch (_: Exception) { }
             }
+            // The high-fidelity encoder may produce a file over WhatsApp's
+            // 500 KB sticker cap, or fail on a device-specific libwebp path.
+            // Always retain the proven pre-v0.6.22 WebP encoder as the last
+            // compatibility route: a valid sticker is better than a clipboard
+            // fallback. This does not replace a successful high-quality encode.
+            for ((quality, frameCap) in listOf(85f to 110, 75f to 110,
+                65f to 110, 45f to 75, 30f to 46)) {
+                temporary.delete()
+                try {
+                    encodeAnimated(context, bytes, header, delays, durationMs,
+                        quality, frameCap, temporary, legacyCompatible = true)
+                    if (isStickerCompatible(temporary))
+                        return publish(temporary, final)
+                } catch (_: Exception) { }
+            }
             return null
         } finally { temporary.delete() }
     }
@@ -195,7 +210,7 @@ internal object StickerSendWebp {
     private fun encodeAnimated(context: Context, bytes: ByteArray,
         header: GifHeader, delays: List<Int>, durationMs: Int,
         quality: Float, frameCap: Int, output: File,
-        lossless: Boolean = false) {
+        lossless: Boolean = false, legacyCompatible: Boolean = false) {
         val samples = GifFrameTiming.samples(durationMs, frameCap = frameCap)
         val selection = GifFrameTiming.sourceIndicesFor(delays,
             samples.map {
@@ -204,16 +219,20 @@ internal object StickerSendWebp {
             })
         val reader = decoder(bytes, header)
         val encoder = WebPAnimEncoder(context, SIDE, SIDE,
-            WebPAnimEncoderOptions(minimizeSize = true, allowMixed = !lossless,
+            WebPAnimEncoderOptions(
+                minimizeSize = !legacyCompatible,
+                allowMixed = legacyCompatible || !lossless,
                 animParams = WebPMuxAnimParams(
                     backgroundColor = Color.TRANSPARENT, loopCount = 0)))
         try {
             encoder.configure(WebPConfig(
                 lossless = if (lossless) WebPConfig.COMPRESSION_LOSSLESS
                     else WebPConfig.COMPRESSION_LOSSY,
-                quality = quality, method = 4,
-                alphaQuality = 100, threadLevel = 1,
-                useSharpYUV = !lossless),
+                quality = quality,
+                method = if (legacyCompatible) 3 else 4,
+                alphaQuality = if (legacyCompatible) 90 else 100,
+                threadLevel = 1,
+                useSharpYUV = !lossless && !legacyCompatible),
                 WebPPreset.WEBP_PRESET_PICTURE)
             var outputIndex = 0
             for (inputIndex in 0..selection.last()) {
