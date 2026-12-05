@@ -47,6 +47,19 @@ internal object StickerSendWebp {
      * otherwise use the separately prepared and validated .send.webp.
      */
     fun ready(gif: File): File? {
+        // v0.6.22–0.6.23 cached high-quality WebPs that some WhatsApp
+        // versions reject at the input connection. Restore the proven
+        // v0.6.21 encoder on first use, without touching the source GIF,
+        // source WebP, sticker database, tags, or packages.
+        val revision = File(gif.parentFile, "${gif.nameWithoutExtension}.send.rev")
+        if (revision.isFile) {
+            try {
+                if (revision.readText().trim() == "high-fidelity-v2") {
+                    cached(gif).delete()
+                }
+                revision.delete()
+            } catch (_: Exception) { }
+        }
         val original = sourceWebp(gif)
         if (isStickerCompatible(original)) return original
         val raw = sourceGif(gif).takeIf { it.isFile } ?: gif
