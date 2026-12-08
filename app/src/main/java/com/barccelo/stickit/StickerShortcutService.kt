@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import java.io.File
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -196,6 +197,11 @@ class StickerShortcutService : AccessibilityService() {
             return false
         }
         if (previous == ourMethod.id) return false
+        // Capture the currently selected Gboard/Samsung subtype BEFORE changing
+        // IMEs. A plain switchInputMethod(previousId) can reset the language.
+        @Suppress("DEPRECATION")
+        val previousSubtype = try { inputManager.currentInputMethodSubtype }
+            catch (_: Exception) { null }
         // Native WebP stickers are ready immediately. For imported GIFs
         // prepare a separate animated/static WebP first, on a worker.
         // Old library items are prepared on first use, not on the UI thread.
@@ -210,7 +216,8 @@ class StickerShortcutService : AccessibilityService() {
                     val selected = Settings.Secure.getString(contentResolver,
                         Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
                     if (selected == previous && isChatWindowPresent(target)) {
-                        if (!beginHandoff(sticker.id, target, previous, ourMethod.id)) {
+                        if (!beginHandoff(sticker.id, target, previous, ourMethod.id,
+                                previousSubtype)) {
                             copyFallbackSticker(sticker.id, "No se pudo iniciar el envío")
                         }
                     } else {
@@ -220,7 +227,8 @@ class StickerShortcutService : AccessibilityService() {
             }, "Stickit-Webp-Prepare").start()
             return true
         }
-        return beginHandoff(sticker.id, target, previous, ourMethod.id)
+        return beginHandoff(sticker.id, target, previous, ourMethod.id,
+            previousSubtype)
     }
 
     /** Maintain the current keyboard height so WhatsApp does not jump. */
@@ -238,9 +246,11 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     private fun beginHandoff(id: Long, target: String,
-        previous: String, ourId: String): Boolean {
+        previous: String, ourId: String,
+        previousSubtype: InputMethodSubtype?): Boolean {
         val request = StickerImeHandoff.start(
-            id, target, previous, keyboardHeightDp()) ?: return false
+            id, target, previous, keyboardHeightDp(), previousSubtype)
+            ?: return false
         handoffSequence = request.token
 
         // The picker closes synchronously after this returns. Wait until the

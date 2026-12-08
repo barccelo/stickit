@@ -20,6 +20,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
+import android.provider.Settings
 import android.widget.BaseAdapter
 import android.widget.GridView
 import android.widget.ImageView
@@ -298,20 +300,47 @@ class StickitKeyboardService : InputMethodService() {
                     Toast.LENGTH_LONG).show()
             } catch (_: Exception) { }
         }
-        handoffHandler.postDelayed({ returnToPreviousKeyboard(claimed.returnImeId) }, 55L)
+        handoffHandler.postDelayed({
+            returnToPreviousKeyboard(claimed.returnImeId, claimed.returnSubtype)
+        }, 55L)
     }
 
-    private fun returnToPreviousKeyboard(previousId: String) {
-        try {
-            val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE)
-                as InputMethodManager
-            val enabled = inputManager.enabledInputMethodList.any { it.id == previousId }
-            if (enabled) {
-                switchInputMethod(previousId)
+    private fun returnToPreviousKeyboard(previousId: String,
+        previousSubtype: InputMethodSubtype?) {
+        // Do not restart Gboard if an IME handoff has already been rolled back.
+        val current = Settings.Secure.getString(contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        if (current == previousId) return
+
+        // Restore both IME and its selected language/layout when the previous
+        // keyboard exposes a subtype (Android's official two-argument API).
+        if (previousSubtype != null) {
+            try {
+                switchInputMethod(previousId, previousSubtype)
                 return
+            } catch (_: Exception) {
+                // A keyboard may remove its subtype while Stickit is active.
+            }
+        }
+
+        // The system tracks the last IME *and subtype*. Prefer this over
+        // switching only by ID, which can reopen Gboard in its default English.
+        try {
+            if (switchToPreviousInputMethod()) {
+                val restored = Settings.Secure.getString(contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+                if (restored == previousId) return
             }
         } catch (_: Exception) { }
-        try { switchToPreviousInputMethod() } catch (_: Exception) {}
+
+        // Last resort: always return control of typing to the prior keyboard.
+        try {
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as InputMethodManager
+            if (manager.enabledInputMethodList.any { it.id == previousId }) {
+                switchInputMethod(previousId)
+            }
+        } catch (_: Exception) { }
     }
 
     override fun onFinishInput() {

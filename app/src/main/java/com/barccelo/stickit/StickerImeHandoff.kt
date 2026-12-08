@@ -1,6 +1,7 @@
 package com.barccelo.stickit
 
 import android.os.SystemClock
+import android.view.inputmethod.InputMethodSubtype
 
 /**
  * One-shot delivery requested by an explicit tap in the floating picker.
@@ -19,6 +20,7 @@ internal object StickerImeHandoff {
         val targetPackage: String,
         val returnImeId: String,
         val keyboardHeightDp: Int,
+        val returnSubtype: InputMethodSubtype?,
         val createdAtMs: Long
     )
 
@@ -28,12 +30,12 @@ internal object StickerImeHandoff {
 
     @Synchronized
     fun start(stickerId: Long, targetPackage: String, returnImeId: String,
-        keyboardHeightDp: Int): Request? {
+        keyboardHeightDp: Int, returnSubtype: InputMethodSubtype?): Request? {
         if (peek() != null) return null
         if (stickerId < 0 || returnImeId.isBlank() ||
             targetPackage !in setOf("com.whatsapp", "com.whatsapp.w4b")) return null
         return Request(++serial, stickerId, targetPackage, returnImeId,
-            keyboardHeightDp.coerceIn(180, 430),
+            keyboardHeightDp.coerceIn(180, 430), returnSubtype,
             SystemClock.elapsedRealtime()).also { pending = it }
     }
 
