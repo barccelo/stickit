@@ -555,19 +555,23 @@ class StickerFloatingPicker(
     }
 
     private fun editStickerAndClose(sticker: Sticker) {
-        try {
-            context.startActivity(Intent(context, StickerQuickEditActivity::class.java).apply {
-                putExtra(StickerQuickEditActivity.EXTRA_STICKER_ID, sticker.id)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-            // The editor is a translucent Activity: WhatsApp remains underneath.
-            hidePicker()
-            hideSuggestions()
-        } catch (error: Exception) {
-            Toast.makeText(context,
-                "No se pudo abrir la edición: ${error.message}",
-                Toast.LENGTH_SHORT).show()
-        }
+        // A PopupMenu click can still be dispatching its final touch event.
+        // Remove the accessibility overlay BEFORE creating a translucent
+        // editor Activity, or the trailing tap can dismiss its new dialog.
+        hidePicker()
+        hideSuggestions()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try {
+                context.startActivity(Intent(context, StickerQuickEditActivity::class.java).apply {
+                    putExtra(StickerQuickEditActivity.EXTRA_STICKER_ID, sticker.id)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            } catch (error: Exception) {
+                Toast.makeText(context,
+                    "No se pudo abrir la edición: ${error.message}",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }, 120L)
     }
 
     private fun shareAndClose(sticker: Sticker) {

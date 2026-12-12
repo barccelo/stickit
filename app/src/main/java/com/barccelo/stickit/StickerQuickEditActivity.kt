@@ -104,9 +104,18 @@ private fun QuickStickerEditDialog(
     var pack by remember(sticker.id) { mutableStateOf(sticker.pack) }
     var favorite by remember(sticker.id) { mutableStateOf(sticker.favorite) }
     val tagDraft = remember(sticker.id) { mutableStateOf("") }
+    // On Samsung, a touch-up from the just-closed floating PopupMenu can be
+    // delivered as an outside click to this new translucent Activity. Ignore
+    // that transient event; genuine Back/outside dismissal still works after
+    // the dialog has settled. Cancel and Save always work immediately.
+    val openedAt = remember(sticker.id) { android.os.SystemClock.uptimeMillis() }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (android.os.SystemClock.uptimeMillis() - openedAt >= 650L) {
+                onDismiss()
+            }
+        },
         title = { Text("Editar sticker") },
         text = {
             Column(
