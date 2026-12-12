@@ -41,7 +41,7 @@ internal class StickerOverlayEditor(
     private val density = context.resources.displayMetrics.density
     private fun dp(value: Int): Int = (value * density).roundToInt()
     private val dark get() = AppearanceSettings.isDark(context)
-    private val background get() = if (dark) Color.rgb(39, 37, 44) else Color.WHITE
+    private val panelColor get() = if (dark) Color.rgb(39, 37, 44) else Color.WHITE
     private val fieldColor get() = if (dark) Color.rgb(53, 51, 62) else Color.rgb(249, 249, 252)
     private val ink get() = if (dark) Color.rgb(245, 242, 250) else Color.rgb(25, 29, 43)
     private val hintColor get() = if (dark) Color.rgb(185, 181, 199) else Color.rgb(110, 117, 132)
@@ -94,7 +94,7 @@ internal class StickerOverlayEditor(
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            background = shape(background, 22, borderColor)
+            background = shape(panelColor, 22, borderColor)
             setPadding(dp(18), dp(16), dp(18), dp(16))
             isFocusableInTouchMode = true
         }
