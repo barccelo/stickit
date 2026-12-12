@@ -827,8 +827,13 @@ class StickerFloatingPicker(
                     (drawable as? AnimatedImageDrawable)?.start()
                 } catch (_: Exception) { }
                 image.setOnClickListener { copyAndClose(sticker, removeEmoji) }
+                // A PopupMenu opened inside a non-focusable accessibility
+                // overlay closes on the long-press release on One UI before
+                // the user can tap "Editar etiquetas". Skip that transient
+                // menu for trigger suggestions and open the persistent editor
+                // directly. Ordinary tap still sends the sticker.
                 image.setOnLongClickListener {
-                    showStickerActions(image, sticker)
+                    editStickerAndClose(sticker)
                     true
                 }
                 return image
