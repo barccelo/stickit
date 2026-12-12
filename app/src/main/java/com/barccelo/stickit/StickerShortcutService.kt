@@ -63,7 +63,8 @@ class StickerShortcutService : AccessibilityService() {
     )
     private val navigationWatchdog = object : Runnable {
         override fun run() {
-            if (!::picker.isInitialized || !picker.isOpen) return
+            if (!::picker.isInitialized ||
+                (!picker.isOpen && !StickerOverlayEditor.isVisible())) return
             if (launcherIsForeground()) {
                 closeFloatingWindows()
                 return
@@ -75,6 +76,10 @@ class StickerShortcutService : AccessibilityService() {
         navigationHandler.removeCallbacks(navigationWatchdog)
         navigationHandler.postDelayed(navigationWatchdog, 200L)
     }
+
+    // An open editor may outlive the suggestion bar. Keep monitoring the
+    // launcher/Recents while the editor is visible, even when picker is gone.
+    fun watchEditorNavigation() = watchNavigation()
 
     // The suggestion bar deliberately remains NOT_FOCUSABLE so that Gboard and
     // WhatsApp retain input focus. The Back gesture therefore goes to WhatsApp
@@ -139,6 +144,7 @@ class StickerShortcutService : AccessibilityService() {
         navigationHandler.removeCallbacks(navigationWatchdog)
         stopSuggestionWatch()
         picker.dismiss()
+        StickerOverlayEditor.dismissExternal()
         OverlayService.dismissOpenPicker()
         lastChatPackage = null
         shortcutArmed = true
@@ -403,6 +409,11 @@ class StickerShortcutService : AccessibilityService() {
         // overlays. Treat a genuine click in WhatsApp as a fallback outside
         // tap without inspecting the clicked view's text or touching the IME.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (StickerOverlayEditor.isVisible() &&
+                ShortcutSettings.isAllowedApp(event.packageName)) {
+                // Fallback for Samsung builds that do not deliver ACTION_OUTSIDE.
+                StickerOverlayEditor.dismissExternal()
+            }
             if (picker.hasSuggestions && ShortcutSettings.isAllowedApp(event.packageName)) {
                 picker.hideSuggestions()
                 stopSuggestionWatch()
@@ -542,6 +553,7 @@ class StickerShortcutService : AccessibilityService() {
         navigationHandler.removeCallbacks(navigationWatchdog)
         stopSuggestionWatch()
         if (::picker.isInitialized) picker.dismiss()
+        StickerOverlayEditor.dismissExternal()
     }
 
     override fun onDestroy() {
@@ -550,6 +562,7 @@ class StickerShortcutService : AccessibilityService() {
         handoffSequence?.let { StickerImeHandoff.cancel(it) }
         handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
+        StickerOverlayEditor.dismissExternal()
         if (activeRef?.get() === this) activeRef = null
         super.onDestroy()
     }
