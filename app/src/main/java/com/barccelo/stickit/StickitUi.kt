@@ -1106,18 +1106,22 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                         "Ej.: bravo, 😂, meme", tagDraft)
                     PackSelector(value = pack, packages = packages,
                         onChange = { pack = it })
-                    if (onSendGif != null) {
-                        OutlinedButton(onClick = onSendGif,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Share, contentDescription = null,
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Enviar GIF a una conversación…")
+                    // Both actions share one compact row; accessible labels
+                    // replace the two long captions on narrow phones.
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (onSendGif != null) {
+                            OutlinedButton(onClick = onSendGif,
+                                modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Share, "Compartir GIF",
+                                    Modifier.size(20.dp))
+                            }
                         }
-                    }
-                    OutlinedButton(onClick = onArtwork, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.AutoFixHigh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp)); Text("Editar imagen y animación")
+                        OutlinedButton(onClick = onArtwork,
+                            modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Outlined.AutoFixHigh,
+                                "Editar imagen y animación", Modifier.size(20.dp))
+                        }
                     }
                     if (canUndo) {
                         TextButton(onClick = onUndo) { Text("Deshacer edición de imagen") }
@@ -1201,7 +1205,50 @@ private fun StickerTransparencyPattern(modifier: Modifier = Modifier) {
     }
 }
 
-/** Full-width artwork workspace: crop handles always match the actual square GIF canvas. */
+/**
+ * Display only the real image rectangle. Import can add transparent margins
+ * when fitting a photo into a square GIF; those margins must not be available
+ * to crop handles and must not appear as extra editable image space.
+ */
+@Composable
+private fun StickerSourcePreview(file: File, visible: StickerCropArea,
+    modifier: Modifier = Modifier) {
+    AndroidView(modifier = modifier, factory = { context ->
+        object : ImageView(context) {
+            fun updateVisibleMatrix() {
+                val picture = drawable ?: return
+                if (width <= 0 || height <= 0 ||
+                    picture.intrinsicWidth <= 0 || picture.intrinsicHeight <= 0) return
+                val originalW = picture.intrinsicWidth.toFloat()
+                val originalH = picture.intrinsicHeight.toFloat()
+                val matrix = android.graphics.Matrix()
+                matrix.setRectToRect(
+                    android.graphics.RectF(visible.left * originalW,
+                        visible.top * originalH, visible.right * originalW,
+                        visible.bottom * originalH),
+                    android.graphics.RectF(0f, 0f,
+                        width.toFloat(), height.toFloat()),
+                    android.graphics.Matrix.ScaleToFit.FILL
+                )
+                imageMatrix = matrix
+            }
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                updateVisibleMatrix()
+            }
+        }.apply {
+            scaleType = ImageView.ScaleType.MATRIX
+            try {
+                val picture = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))
+                setImageDrawable(picture)
+                (picture as? AnimatedImageDrawable)?.start()
+                post { updateVisibleMatrix() }
+            } catch (_: Exception) { setImageDrawable(null) }
+        }
+    })
+}
+
+/** Full-screen artwork workspace; crop selection follows visible photo bounds. */
 @Composable
 fun StickerArtworkDialog(file: File, hasUndo: Boolean,
     onDismiss: () -> Unit,
@@ -1213,6 +1260,9 @@ fun StickerArtworkDialog(file: File, hasUndo: Boolean,
     var lockedSquare by remember(file.path) { mutableStateOf(false) }
     var rotation by remember(file.path) { mutableIntStateOf(0) }
     var mirror by remember(file.path) { mutableStateOf(false) }
+    val geometry = remember(file.path, file.lastModified()) {
+        StickerArtworkEditor.geometry(file)
+    }
 
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1229,7 +1279,7 @@ fun StickerArtworkDialog(file: File, hasUndo: Boolean,
                         fontSize = 20.sp, color = Ink, fontWeight = FontWeight.SemiBold)
                     Button(onClick = {
                         onSave(ArtworkEdits(caption = caption, rotate = rotation,
-                            mirror = mirror, crop = crop))
+                            mirror = mirror, crop = crop, sourceBounds = geometry.bounds))
                     }, shape = RoundedCornerShape(14.dp)) {
                         Text("Guardar")
                     }
@@ -1243,13 +1293,14 @@ fun StickerArtworkDialog(file: File, hasUndo: Boolean,
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val previewSide = minOf(maxWidth, maxHeight)
-                    Box(Modifier.size(previewSide)
+                    val photoWidth = minOf(maxWidth,
+                        maxHeight * geometry.aspectRatio)
+                    val photoHeight = photoWidth / geometry.aspectRatio
+                    Box(Modifier.size(photoWidth, photoHeight)
                         .clip(RoundedCornerShape(18.dp))
                         .border(1.dp, Stroke, RoundedCornerShape(18.dp))) {
-                        // Show transparency as transparency, not as an artificial blue band.
                         StickerTransparencyPattern(Modifier.fillMaxSize())
-                        StickerPreview(file,
+                        StickerSourcePreview(file, geometry.bounds,
                             Modifier.fillMaxSize().graphicsLayer {
                                 scaleX = if (mirror) -1f else 1f
                                 rotationZ = rotation.toFloat()
@@ -1285,12 +1336,17 @@ fun StickerArtworkDialog(file: File, hasUndo: Boolean,
                                     crop = if (crop == StickerCropArea())
                                         StickerArtworkEditor.suggestSquareCrop(file)
                                     else {
-                                        val side = minOf(crop.right - crop.left,
+                                        // A 1:1 crop in a rectangular photo
+                                        // has different normalized X/Y spans.
+                                        val side = minOf(
+                                            (crop.right - crop.left) * geometry.aspectRatio,
                                             crop.bottom - crop.top)
+                                        val halfW = side / geometry.aspectRatio / 2f
+                                        val halfH = side / 2f
                                         val cx = (crop.left + crop.right) / 2f
                                         val cy = (crop.top + crop.bottom) / 2f
-                                        StickerCropArea(cx - side / 2, cy - side / 2,
-                                            cx + side / 2, cy + side / 2)
+                                        StickerCropArea(cx - halfW, cy - halfH,
+                                            cx + halfW, cy + halfH)
                                     }
                                     lockedSquare = true
                                 }

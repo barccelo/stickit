@@ -778,7 +778,7 @@ class StickerFloatingPicker(
         // longer has off-screen rows to freely scroll or fling through.
         // Changes in page are explicit, one row at a time.
         var firstRow = 0
-        var visibleRows = 1
+        var expanded = false
         val grid = android.widget.GridView(context).apply {
             numColumns = columns
             verticalSpacing = dp(4)
@@ -794,13 +794,16 @@ class StickerFloatingPicker(
         }
         // Recycling prevents dozens of animated GIFs from being decoded at
         // once when a label matches a large library.
+        // Expanded GridView owns native, inertial scrolling of the entire
+        // collection; only a single row is loaded while compact.
+        fun stickerIndex(position: Int) =
+            if (expanded) position else firstRow * columns + position
         val gridAdapter = object : android.widget.BaseAdapter() {
-            override fun getCount() = (stickers.size - firstRow * columns)
-                .coerceAtLeast(0).coerceAtMost(visibleRows * columns)
-            override fun getItem(position: Int): Any =
-                stickers[firstRow * columns + position]
-            override fun getItemId(position: Int) =
-                stickers[firstRow * columns + position].id
+            override fun getCount(): Int = if (expanded) stickers.size
+                else (stickers.size - firstRow * columns)
+                    .coerceAtLeast(0).coerceAtMost(columns)
+            override fun getItem(position: Int): Any = stickers[stickerIndex(position)]
+            override fun getItemId(position: Int): Long = stickers[stickerIndex(position)].id
 
             override fun getView(position: Int, convertView: View?,
                 parent: android.view.ViewGroup): View {
@@ -812,7 +815,7 @@ class StickerFloatingPicker(
                 }
                 (image.drawable as? AnimatedImageDrawable)?.stop()
                 image.setImageDrawable(null)
-                val sticker = stickers[firstRow * columns + position]
+                val sticker = stickers[stickerIndex(position)]
                 image.contentDescription = "Enviar sugerencia: ${sticker.name}"
                 try {
                     val drawable = ImageDecoder.decodeDrawable(
@@ -834,7 +837,6 @@ class StickerFloatingPicker(
         else LinearLayout.LayoutParams(
             dp(columns * cellWidthDp + (columns - 1) * cellSpacingDp), -1))
 
-        var expanded = false
         val pageIndicator = label("1 de $rows", 11f, muted).apply {
             gravity = Gravity.CENTER
             visibility = if (canExpand) View.VISIBLE else View.GONE
@@ -844,11 +846,48 @@ class StickerFloatingPicker(
         row.addView(pageIndicator, LinearLayout.LayoutParams(
             if (canExpand) dp(indicatorWidthDp) else 0, -1))
 
-        val expandButton = label("⤢", 25f, accent).apply {
-            gravity = Gravity.CENTER
+        // Corner-to-corner expansion arrows, in the same 38dp footprint.
+        val expandButton = ImageView(context).apply {
             visibility = if (canExpand) View.VISIBLE else View.GONE
             background = shape(chipBg, 11)
             contentDescription = "Expandir ${stickers.size} stickers de ${matchedEmoji}"
+            setImageDrawable(object : android.graphics.drawable.Drawable() {
+                val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accent
+                    style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = dp(2).toFloat()
+                    strokeCap = android.graphics.Paint.Cap.ROUND
+                    strokeJoin = android.graphics.Paint.Join.ROUND
+                }
+                override fun draw(canvas: android.graphics.Canvas) {
+                    val x = bounds.exactCenterX()
+                    val y = bounds.exactCenterY()
+                    val outer = dp(9).toFloat()
+                    val inner = dp(2).toFloat()
+                    val barb = dp(5).toFloat()
+                    if (!expanded) {
+                        canvas.drawLine(x + inner, y - inner, x + outer, y - outer, pen)
+                        canvas.drawLine(x + outer - barb, y - outer, x + outer, y - outer, pen)
+                        canvas.drawLine(x + outer, y - outer, x + outer, y - outer + barb, pen)
+                        canvas.drawLine(x - inner, y + inner, x - outer, y + outer, pen)
+                        canvas.drawLine(x - outer + barb, y + outer, x - outer, y + outer, pen)
+                        canvas.drawLine(x - outer, y + outer, x - outer, y + outer - barb, pen)
+                    } else {
+                        canvas.drawLine(x + outer, y - outer, x + inner, y - inner, pen)
+                        canvas.drawLine(x + inner, y - inner - barb, x + inner, y - inner, pen)
+                        canvas.drawLine(x + inner, y - inner, x + inner + barb, y - inner, pen)
+                        canvas.drawLine(x - outer, y + outer, x - inner, y + inner, pen)
+                        canvas.drawLine(x - inner, y + inner + barb, x - inner, y + inner, pen)
+                        canvas.drawLine(x - inner, y + inner, x - inner - barb, y + inner, pen)
+                    }
+                }
+                override fun setAlpha(alpha: Int) { pen.alpha = alpha }
+                override fun setColorFilter(filter: android.graphics.ColorFilter?) {
+                    pen.colorFilter = filter
+                }
+                @Deprecated("Drawable contract")
+                override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+            })
         }
         row.addView(expandButton, LinearLayout.LayoutParams(
             if (canExpand) dp(expandWidthDp) else 0, -1))
@@ -869,7 +908,7 @@ class StickerFloatingPicker(
                 "Página ${firstRow + 1} de $rows. Desliza arriba o abajo para cambiar"
         }
 
-        fun lastStartRow() = (rows - visibleRows).coerceAtLeast(0)
+        fun lastStartRow() = (rows - 1).coerceAtLeast(0)
 
         fun goToPage(next: Int) {
             val target = next.coerceIn(0, lastStartRow())
@@ -890,7 +929,7 @@ class StickerFloatingPicker(
         // Include both the image grid and the page number in one swipe zone.
         // Keep the grab handle (moving the overlay) and expand button separate.
         bar.isPageArea = { x, y ->
-            x >= row.left + grid.left &&
+            !expanded && x >= row.left + grid.left &&
                 x < row.left + pageIndicator.right &&
                 y >= row.top + grid.top &&
                 y < row.top + grid.bottom
@@ -898,35 +937,29 @@ class StickerFloatingPicker(
         bar.onPageSwipe = { direction -> goToPage(firstRow + direction) }
 
         fun setExpanded(value: Boolean) {
-            if (!canExpand) return
+            if (!canExpand || expanded == value) return
+            if (!value) {
+                // Preserve the visible row when returning from free scrolling.
+                firstRow = (grid.firstVisiblePosition / columns)
+                    .coerceIn(0, rows - 1)
+            }
             expanded = value
             header.visibility = if (value) View.VISIBLE else View.GONE
-            expandButton.text = if (value) "⤡" else "⤢"
+            pageIndicator.visibility = if (value) View.GONE else View.VISIBLE
             expandButton.contentDescription = if (value)
                 "Contraer sugerencias de ${matchedEmoji}"
                 else "Expandir sugerencias de ${matchedEmoji}"
-            // Exact row height prevents a few pixels of the next row from
-            // appearing in the collapsed strip. Expanded mode reveals up
-            // to five full rows, and remains scrollable beyond that.
-            val spaceAboveDp = unDp(context.resources.displayMetrics.heightPixels -
-                params.y) - 52
-            val expandedRows = rows.coerceAtMost(5)
-            val wantedDp = 8 + 24 + expandedRows * cellHeightDp +
-                (expandedRows - 1) * 4
-            params.height = dp(if (value)
-                wantedDp.coerceAtMost(300).coerceAtMost(spaceAboveDp.coerceAtLeast(56))
-                else 56)
-            // Account for panel padding and the optional 24dp header.
-            // If device height limits the panel, show only complete rows.
-            visibleRows = if (value) {
-                val gridSpace = (params.height - dp(8 + 24))
-                    .coerceAtLeast(dp(cellHeightDp))
-                ((gridSpace + dp(4)) / dp(cellHeightDp + 4))
-                    .coerceIn(1, rows.coerceAtMost(5))
-            } else 1
-            goToPage(firstRow)
+            expandButton.invalidate()
+            expandButton.drawable?.invalidateSelf()
+            val desiredDp = 8 + 24 + rows * cellHeightDp + (rows - 1) * 4
+            val roomDp = (unDp(context.resources.displayMetrics.heightPixels -
+                params.y) - 30).coerceAtLeast(56)
+            params.height = dp(if (value) desiredDp.coerceAtMost(roomDp) else 56)
+            grid.isVerticalScrollBarEnabled = value && desiredDp > roomDp
             gridAdapter.notifyDataSetChanged()
             try { windows.updateViewLayout(bar, params) } catch (_: Exception) { }
+            grid.post { grid.setSelection(if (value) firstRow * columns else 0) }
+            setPageText()
         }
         expandButton.setOnClickListener { setExpanded(!expanded) }
 

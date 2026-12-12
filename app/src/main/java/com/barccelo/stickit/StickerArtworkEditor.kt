@@ -25,7 +25,15 @@ data class ArtworkEdits(
     val rotate: Int = 0,
     val mirror: Boolean = false,
     val captionSize: Float = 18f,
-    val crop: StickerCropArea = StickerCropArea()
+    val crop: StickerCropArea = StickerCropArea(),
+    // Crop coordinates are relative to the visible photo, not its
+    // square GIF letterbox. Default retains legacy edit behavior.
+    val sourceBounds: StickerCropArea = StickerCropArea()
+)
+
+data class StickerArtworkGeometry(
+    val bounds: StickerCropArea = StickerCropArea(),
+    val aspectRatio: Float = 1f
 )
 
 /**
@@ -120,47 +128,58 @@ object StickerArtworkEditor {
     }
 
     /**
-     * Centre a square over the visible first-frame artwork, excluding transparent
-     * padding when possible. It is only a suggested selection: the user may move
-     * or expand it before applying any edits to the animation.
+     * Exclude only the actual transparent letterbox around the source frame.
+     * The crop editor is then shown at the visible photograph's aspect ratio.
+     * Coordinates remain normalized to the decoded GIF, so render() can map
+     * them back without guessing about the original import dimensions.
      */
-    fun suggestSquareCrop(file: File): StickerCropArea {
-        val fallback = StickerCropArea(0.1f, 0.1f, 0.9f, 0.9f)
+    fun geometry(file: File): StickerArtworkGeometry {
         return try {
             val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) {
                 decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
             try {
-                val width = bitmap.width
-                val height = bitmap.height
-                var x0 = width
-                var x1 = -1
-                var y0 = height
-                var y1 = -1
-                val stepX = max(1, width / 200)
-                val stepY = max(1, height / 200)
-                for (y in 0 until height step stepY) {
-                    for (x in 0 until width step stepX) {
-                        if (Color.alpha(bitmap.getPixel(x, y)) >= 32) {
-                            x0 = min(x0, x)
-                            x1 = max(x1, x)
-                            y0 = min(y0, y)
-                            y1 = max(y1, y)
+                val w = bitmap.width
+                val h = bitmap.height
+                var left = w
+                var top = h
+                var right = -1
+                var bottom = -1
+                val stepX = max(1, w / 320)
+                val stepY = max(1, h / 320)
+                val pixels = IntArray(w)
+                for (y in 0 until h step stepY) {
+                    bitmap.getPixels(pixels, 0, w, 0, y, w, 1)
+                    for (x in 0 until w step stepX) {
+                        if (Color.alpha(pixels[x]) >= 32) {
+                            left = min(left, x)
+                            right = max(right, x)
+                            top = min(top, y)
+                            bottom = max(bottom, y)
                         }
                     }
                 }
-                if (x1 < x0 || y1 < y0) fallback else {
-                    val visibleW = (x1 - x0 + stepX).toFloat() / width
-                    val visibleH = (y1 - y0 + stepY).toFloat() / height
-                    val side = min(visibleW, visibleH).coerceIn(0.32f, 0.96f)
-                    val centerX = (x0 + x1 + stepX) / (2f * width)
-                    val centerY = (y0 + y1 + stepY) / (2f * height)
-                    val left = (centerX - side / 2).coerceIn(0f, 1f - side)
-                    val top = (centerY - side / 2).coerceIn(0f, 1f - side)
-                    StickerCropArea(left, top, left + side, top + side)
-                }
+                val region = if (right < left || bottom < top) StickerCropArea()
+                else StickerCropArea(
+                    left.toFloat() / w, top.toFloat() / h,
+                    (right + stepX).coerceAtMost(w).toFloat() / w,
+                    (bottom + stepY).coerceAtMost(h).toFloat() / h
+                ).takeIf { it.valid() } ?: StickerCropArea()
+                StickerArtworkGeometry(region,
+                    ((region.right - region.left) * w /
+                        ((region.bottom - region.top) * h))
+                        .coerceIn(0.12f, 8f))
             } finally { bitmap.recycle() }
-        } catch (_: Exception) { fallback }
+        } catch (_: Exception) { StickerArtworkGeometry() }
+    }
+
+    /** Initial 1:1 crop in the visible photo, never in padded margins. */
+    fun suggestSquareCrop(file: File): StickerCropArea {
+        val aspect = geometry(file).aspectRatio
+        val cropW = min(1f, 1f / aspect)
+        val cropH = min(1f, aspect)
+        return StickerCropArea((1f - cropW) / 2f, (1f - cropH) / 2f,
+            (1f + cropW) / 2f, (1f + cropH) / 2f)
     }
 
     fun canUndo(file: File): Boolean =
@@ -197,15 +216,41 @@ object StickerArtworkEditor {
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             stageCanvas.restore()
 
-            // A real crop: select a rectangle in the original square
-            // composition, then fit the selected pixels to the sticker canvas.
-            // Preserve aspect ratio and transparency instead of stretching.
+            // Apply crop inside the PHOTO bounds, not the transparent square
+            // canvas that was added when importing a rectangular picture.
+            val padX = (size - w) / (2f * size)
+            val padY = (size - h) / (2f * size)
+            val source = settings.sourceBounds
+            val basis = StickerCropArea(
+                padX + source.left * w / size,
+                padY + source.top * h / size,
+                padX + source.right * w / size,
+                padY + source.bottom * h / size
+            )
+            // Android Canvas applies rotation before horizontal mirroring.
+            val rotated = when ((settings.rotate % 360 + 360) % 360) {
+                90 -> StickerCropArea(
+                    1f - basis.bottom, basis.left, 1f - basis.top, basis.right)
+                180 -> StickerCropArea(
+                    1f - basis.right, 1f - basis.bottom,
+                    1f - basis.left, 1f - basis.top)
+                270 -> StickerCropArea(
+                    basis.top, 1f - basis.right, basis.bottom, 1f - basis.left)
+                else -> basis
+            }
+            val frame = if (settings.mirror) StickerCropArea(
+                1f - rotated.right, rotated.top,
+                1f - rotated.left, rotated.bottom) else rotated
             val region = settings.crop
-            val left = (region.left * size).toInt().coerceIn(0, size - 1)
-            val top = (region.top * size).toInt().coerceIn(0, size - 1)
-            val right = kotlin.math.ceil(region.right * size).toInt()
+            val left = ((frame.left + region.left * (frame.right - frame.left)) *
+                size).toInt().coerceIn(0, size - 1)
+            val top = ((frame.top + region.top * (frame.bottom - frame.top)) *
+                size).toInt().coerceIn(0, size - 1)
+            val right = kotlin.math.ceil((frame.left +
+                region.right * (frame.right - frame.left)) * size).toInt()
                 .coerceIn(left + 1, size)
-            val bottom = kotlin.math.ceil(region.bottom * size).toInt()
+            val bottom = kotlin.math.ceil((frame.top +
+                region.bottom * (frame.bottom - frame.top)) * size).toInt()
                 .coerceIn(top + 1, size)
             val sourceW = (right - left).toFloat()
             val sourceH = (bottom - top).toFloat()

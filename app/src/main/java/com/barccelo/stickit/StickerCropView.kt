@@ -170,18 +170,27 @@ class StickerCropView(context: Context) : View(context) {
                     val fromTop = dragMode and topBit != 0
                     val anchorX = if (fromLeft) crop.right else crop.left
                     val anchorY = if (fromTop) crop.bottom else crop.top
-                    val deltaX = if (fromLeft) -dx else dx
-                    val deltaY = if (fromTop) -dy else dy
-                    val expansion = if (abs(dx) >= abs(dy)) deltaX else deltaY
-                    val limitX = if (fromLeft) anchorX else 1f - anchorX
-                    val limitY = if (fromTop) anchorY else 1f - anchorY
-                    val side = (crop.right - crop.left + expansion)
-                        .coerceIn(minCrop, min(limitX, limitY).coerceAtLeast(minCrop))
+                    // The preview can be rectangular. A true 1:1 crop must
+                    // keep equal *pixel* sides, not equal normalized fractions.
+                    val dxPx = dx * w
+                    val dyPx = dy * h
+                    val expansion = if (abs(dxPx) >= abs(dyPx))
+                        (if (fromLeft) -dxPx else dxPx)
+                    else (if (fromTop) -dyPx else dyPx)
+                    val limitX = (if (fromLeft) anchorX else 1f - anchorX) * w
+                    val limitY = (if (fromTop) anchorY else 1f - anchorY) * h
+                    val maxSidePx = min(limitX, limitY).coerceAtLeast(1f)
+                    val minSidePx = (minCrop * maxOf(w, h)).coerceAtMost(maxSidePx)
+                    val sidePx = (min((crop.right - crop.left) * w,
+                        (crop.bottom - crop.top) * h) + expansion)
+                        .coerceIn(minSidePx, maxSidePx)
+                    val sideX = sidePx / w
+                    val sideY = sidePx / h
                     StickerCropArea(
-                        left = if (fromLeft) anchorX - side else anchorX,
-                        right = if (fromLeft) anchorX else anchorX + side,
-                        top = if (fromTop) anchorY - side else anchorY,
-                        bottom = if (fromTop) anchorY else anchorY + side
+                        left = if (fromLeft) anchorX - sideX else anchorX,
+                        right = if (fromLeft) anchorX else anchorX + sideX,
+                        top = if (fromTop) anchorY - sideY else anchorY,
+                        bottom = if (fromTop) anchorY else anchorY + sideY
                     )
                 } else {
                     crop.copy(

@@ -32,6 +32,7 @@ class ShareImportActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var progressLabel by mutableStateOf("Preparando…")
     private var errorMessage by mutableStateOf<String?>(null)
+    private var artworkToEdit by mutableStateOf<File?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,15 +76,25 @@ class ShareImportActivity : ComponentActivity() {
                             }) { Text("Entendido") }
                         }
                     )
+                    artworkToEdit != null -> {
+                        val file = artworkToEdit!!
+                        StickerArtworkDialog(
+                            file = file,
+                            hasUndo = false,
+                            onDismiss = { finish() },
+                            onSave = { edits -> saveArtwork(file, edits) },
+                            onUndo = {}
+                        )
+                    }
                     sharedMedia.isNotEmpty() -> ImportStickersDialog(
                         count = sharedMedia.size,
                         suggestedName = if (sharedMedia.size == 1)
                             fileName(sharedMedia.first()) else "Sticker",
                         packages = store.packNames(),
-                        allowArtwork = false,
+                        allowArtwork = true,
                         onDismiss = { finish() },
-                        onImport = { name, tags, pack, _ ->
-                            importStickers(sharedMedia, name, tags, pack)
+                        onImport = { name, tags, pack, editAfterImport ->
+                            importStickers(sharedMedia, name, tags, pack, editAfterImport)
                         }
                     )
                     sharedZip != null -> PackNameDialog(
@@ -201,11 +212,12 @@ class ShareImportActivity : ComponentActivity() {
     }
 
     private fun importStickers(sources: List<Uri>, name: String, tags: String,
-        pack: String) {
+        pack: String, editAfterImport: Boolean) {
         if (busy) return
         busy = true
         worker.execute {
             var saved = 0
+            var editId: Long? = null
             var skipped = 0
             var firstError: String? = null
             for ((index, uri) in sources.withIndex()) {
@@ -213,9 +225,10 @@ class ShareImportActivity : ComponentActivity() {
                 var generated: File? = null
                 try {
                     generated = GifConverter.import(this, uri)
-                    store.add(generated,
+                    val id = store.add(generated,
                         if (sources.size == 1) name else fileName(uri),
                         tags, pack)
+                    if (editAfterImport && sources.size == 1) editId = id
                     saved++
                 } catch (exception: Exception) {
                     generated?.delete()
@@ -227,13 +240,43 @@ class ShareImportActivity : ComponentActivity() {
             runOnUiThread {
                 busy = false
                 if (saved > 0) {
-                    Toast.makeText(this,
-                        if (skipped == 0) "$saved sticker(s) guardados en Stickit"
-                        else "$saved guardados · $skipped omitidos",
-                        Toast.LENGTH_LONG).show()
-                    finish()
+                    val imported = editId?.let { id ->
+                        store.all().firstOrNull { it.id == id }
+                    }
+                    if (imported != null) {
+                        // Keep the sender visible behind the full-screen editor.
+                        artworkToEdit = store.stickerFile(imported)
+                    } else {
+                        Toast.makeText(this,
+                            if (skipped == 0) "$saved sticker(s) guardados en Stickit"
+                            else "$saved guardados · $skipped omitidos",
+                            Toast.LENGTH_LONG).show()
+                        finish()
+                    }
                 } else {
                     errorMessage = "No se importó ningún sticker: ${firstError ?: "Error desconocido"}"
+                }
+            }
+        }
+    }
+
+    private fun saveArtwork(file: File, edits: ArtworkEdits) {
+        if (busy) return
+        busy = true
+        progressLabel = "Aplicando recorte y edición…"
+        worker.execute {
+            try {
+                StickerArtworkEditor.apply(file, edits)
+                runOnUiThread {
+                    busy = false
+                    Toast.makeText(this, "Sticker editado y guardado",
+                        Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    busy = false
+                    errorMessage = error.message ?: "No se pudo editar el sticker"
                 }
             }
         }
