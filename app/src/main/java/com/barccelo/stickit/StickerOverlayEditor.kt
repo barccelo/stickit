@@ -1,6 +1,7 @@
 package com.barccelo.stickit
 
 import android.content.Context
+import android.provider.Settings
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -33,9 +34,33 @@ import kotlin.math.roundToInt
 internal class StickerOverlayEditor(
     private val context: Context,
     private val windowType: Int,
-    private val store: StickerStore,
-    private val onClose: () -> Unit
+    private val store: StickerStore
 ) {
+    companion object {
+        // Strong process-level reference survives AccessibilityService
+        // interruptions and recreations. It is cleared only on an explicit
+        // Save, Cancel or Back from the editor itself.
+        private var active: StickerOverlayEditor? = null
+
+        fun showPersistent(caller: Context, sticker: Sticker) {
+            active?.close()
+            val app = caller.applicationContext
+            val appOverlayAllowed = Settings.canDrawOverlays(app)
+            val type = if (appOverlayAllowed)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            val owner = if (appOverlayAllowed) app else caller
+            val editor = StickerOverlayEditor(owner, type, StickerStore(app))
+            active = editor
+            try {
+                editor.show(sticker)
+            } catch (failure: Exception) {
+                editor.close()
+                throw failure
+            }
+        }
+    }
+
     private val windows = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var rootView: View? = null
     private val density = context.resources.displayMetrics.density
@@ -203,8 +228,9 @@ internal class StickerOverlayEditor(
         val width = min(context.resources.displayMetrics.widthPixels - dp(24), dp(460))
         val params = WindowManager.LayoutParams(
             width, WindowManager.LayoutParams.WRAP_CONTENT, windowType,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            // No outside-touch callbacks: WhatsApp and Accessibility may
+            // change focus while this editor is open, but it must persist.
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -218,9 +244,12 @@ internal class StickerOverlayEditor(
     }
 
     fun close() {
-        val view = rootView ?: return
+        val view = rootView
         rootView = null
-        try { windows.removeView(view) } catch (_: Exception) { }
-        onClose()
+        if (view != null) {
+            try { windows.removeView(view) } catch (_: Exception) { }
+        }
+        if (active === this) active = null
+        try { store.close() } catch (_: Exception) { }
     }
 }

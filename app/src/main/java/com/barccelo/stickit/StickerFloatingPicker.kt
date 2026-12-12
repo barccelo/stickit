@@ -51,7 +51,6 @@ class StickerFloatingPicker(
     private var backDispatcher: android.window.OnBackInvokedDispatcher? = null
     private var backCallback: android.window.OnBackInvokedCallback? = null
     private var sortPopupOpen = false
-    private var inlineEditor: StickerOverlayEditor? = null
 
     val isOpen: Boolean get() = picker != null
     val hasSuggestions: Boolean get() = suggestions != null
@@ -562,14 +561,11 @@ class StickerFloatingPicker(
         hideSuggestions()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             try {
-                inlineEditor?.close()
-                val editor = StickerOverlayEditor(context, windowType, store) {
-                    inlineEditor = null
-                }
-                inlineEditor = editor
-                editor.show(sticker)
+                // The edit session is owned by an independent app overlay.
+                // Accessibility focus changes, suggestion disappearance and
+                // picker.dismiss() must not close the edit form.
+                StickerOverlayEditor.showPersistent(context, sticker)
             } catch (failure: Exception) {
-                inlineEditor = null
                 Toast.makeText(context,
                     "No se pudo abrir la edición: ${failure.message}",
                     Toast.LENGTH_LONG).show()
@@ -1012,9 +1008,9 @@ class StickerFloatingPicker(
     }
 
     fun dismiss() {
+        // Do not dismiss an already-open sticker editor. The editor has its
+        // own explicit Save/Cancel/Back lifetime independent of this picker.
         hidePicker()
         hideSuggestions()
-        inlineEditor?.close()
-        inlineEditor = null
     }
 }
