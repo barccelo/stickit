@@ -102,7 +102,9 @@ internal class StickerOverlayEditor(
         }
 
     fun show(sticker: Sticker) {
-        close()
+        // showPersistent() already closes any prior editor. Calling close()
+        // here would clear the strong owner reference before the new overlay
+        // is attached, making its lifetime dependent on accessibility.
         val panel = object : LinearLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK &&
