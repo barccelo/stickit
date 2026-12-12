@@ -394,7 +394,7 @@ internal class StickerOverlayEditor(
         share.setOnClickListener {
             try {
                 saveMetadata()
-                store.shareGif(context, gif)
+                ClipboardBridge.shareGif(context, gif)
                 close()
             } catch (e: Exception) {
                 Toast.makeText(context,
