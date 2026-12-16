@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -908,12 +909,17 @@ internal fun PackSelector(
 
 @Composable
 fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
-    placeholder: String, draftState: MutableState<String>) {
+    placeholder: String, draftState: MutableState<String>,
+    library: List<Sticker> = emptyList()) {
     var draft by draftState
     var emojiPickerOpen by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val chips = tokens.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    val suggestions = remember(library, tokens, draft) {
+        StickerTagSuggestions.find(library, chips, draft)
+    }
+    val related = StickerTagSuggestions.hasContext(chips, draft)
 
     // Gboard's soft Backspace often calls InputConnection.deleteSurroundingText
     // instead of dispatching a physical KEYCODE_DEL event. Keep an invisible
@@ -1026,6 +1032,50 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
                 Icon(Icons.Outlined.Add, contentDescription = "Añadir $title")
             }
         }
+        if (suggestions.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (related) "Relacionadas" else "Frecuentes",
+                    color = Secondary, fontSize = 11.sp)
+                if (related) {
+                    AssistChip(
+                        onClick = {
+                            val typed = draft.split(",").map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            // Do not store a half-written prefix such as "llo"
+                            // if its completed label is among suggestions.
+                            val complete = typed.filter { fragment ->
+                                fragment.length < 2 || suggestions.none { suggestion ->
+                                    suggestion.label.startsWith(fragment, ignoreCase = true) &&
+                                        !suggestion.label.equals(fragment, ignoreCase = true)
+                                }
+                            }
+                            onChange(StickerTagSuggestions.merge(
+                                chips, complete + suggestions.map { it.label }
+                            ).joinToString(", "))
+                            setDraft("")
+                        },
+                        label = { Text("Añadir todas (${suggestions.size})") }
+                    )
+                }
+                suggestions.forEach { item ->
+                    AssistChip(
+                        onClick = {
+                            onChange(StickerTagSuggestions.merge(
+                                chips, listOf(item.label)
+                            ).joinToString(", "))
+                            val fragment = draft.trim()
+                            if (fragment.length >= 2 &&
+                                item.label.startsWith(fragment, ignoreCase = true)) {
+                                setDraft("")
+                            }
+                        },
+                        label = { Text("+ ${item.label}") }
+                    )
+                }
+            }
+        }
     }
     if (emojiPickerOpen) {
         val selections = remember { mutableStateListOf<String>() }
@@ -1081,7 +1131,8 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
     onArtwork: () -> Unit, onReprocess: () -> Unit, onUndo: () -> Unit,
     onDelete: () -> Unit,
     playbackInfo: String? = null,
-    onSendGif: (() -> Unit)? = null
+    onSendGif: (() -> Unit)? = null,
+    tagLibrary: List<Sticker> = emptyList()
 ) {
     var name by remember(sticker.id) { mutableStateOf(sticker.name) }
     var tags by remember(sticker.id) { mutableStateOf(sticker.tags) }
@@ -1103,7 +1154,7 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
                     OutlinedTextField(value = name, onValueChange = { name = it },
                         singleLine = true, label = { Text("Nombre") })
                     CapsuleEditor("Etiquetas", tags, { tags = it },
-                        "Ej.: bravo, 😂, meme", tagDraft)
+                        "Ej.: bravo, 😂, meme", tagDraft, tagLibrary)
                     PackSelector(value = pack, packages = packages,
                         onChange = { pack = it })
                     // Both actions share one compact row; accessible labels
@@ -1149,7 +1200,8 @@ fun StickerMetadataDialog(sticker: Sticker, canReprocess: Boolean,
 @Composable
 fun ImportStickersDialog(count: Int, suggestedName: String,
     packages: List<String>, allowArtwork: Boolean = true,
-    onDismiss: () -> Unit, onImport: (String, String, String, Boolean) -> Unit) {
+    onDismiss: () -> Unit, onImport: (String, String, String, Boolean) -> Unit,
+    tagLibrary: List<Sticker> = emptyList()) {
     var name by remember { mutableStateOf(suggestedName) }
     var tags by remember { mutableStateOf("") }
     val tagDraft = remember { mutableStateOf("") }
@@ -1163,7 +1215,7 @@ fun ImportStickersDialog(count: Int, suggestedName: String,
                 if (count == 1) OutlinedTextField(name, { name = it },
                     label = { Text("Nombre") }, singleLine = true)
                 CapsuleEditor("Etiquetas", tags, { tags = it },
-                    "Ej.: risa, 😂, ❤️", tagDraft)
+                    "Ej.: risa, 😂, ❤️", tagDraft, tagLibrary)
                 PackSelector(value = pack, packages = packages,
                     onChange = { pack = it })
                 if (count == 1 && allowArtwork) {

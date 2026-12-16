@@ -305,6 +305,7 @@ class MainActivity : ComponentActivity() {
                     ImportStickersDialog(
                         count = sources.size, suggestedName = label,
                         packages = packNames,
+                        tagLibrary = entries,
                         onDismiss = { pendingImport = emptyList() },
                         onImport = { name, tags, pack, editAfterImport ->
                             pendingImport = emptyList()
@@ -397,6 +398,7 @@ class MainActivity : ComponentActivity() {
                             else "Restaurar GIF original",
                         canUndo = StickerArtworkEditor.canUndo(gifFile),
                         playbackInfo = gifPlaybackInfo,
+                        tagLibrary = entries,
                         onSendGif = {
                             editing = null
                             try {

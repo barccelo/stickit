@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.ImageDecoder
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -235,6 +237,8 @@ internal class StickerOverlayEditor(
 
         val tags = sticker.tagList().distinctBy { it.lowercase(Locale.ROOT) }
             .toMutableList()
+        val existingLibrary = store.all().filter { it.id != sticker.id }
+        var refreshRelatedTags: (() -> Unit)? = null
         title("Etiquetas")
         val chipScroller = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -262,6 +266,7 @@ internal class StickerOverlayEditor(
                 })
             }
             chipScroller.visibility = if (tags.isEmpty()) View.GONE else View.VISIBLE
+            refreshRelatedTags?.invoke()
         }
         // redrawTags is bound to the row for quick chip removal.
         redrawTags()
@@ -304,6 +309,87 @@ internal class StickerOverlayEditor(
             leftMargin = dp(5)
         })
         fields.addView(tagControls, LinearLayout.LayoutParams(-1, dp(44)))
+
+        // The existing sticker library is the association source. Suggestions
+        // are an optional horizontal row, not an intrusive new screen.
+        val relatedScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val relatedRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        relatedScroll.addView(relatedRow)
+        fields.addView(relatedScroll, LinearLayout.LayoutParams(-1, dp(39)))
+        fun addSuggestedTag(tag: String, clearPartial: Boolean) {
+            if (tags.none { it.equals(tag, ignoreCase = true) }) tags.add(tag)
+            if (clearPartial) {
+                val fragment = tagInput.text.toString().trim()
+                if (fragment.length >= 2 &&
+                    tag.startsWith(fragment, ignoreCase = true)) {
+                    tagInput.setText("")
+                }
+            }
+            redrawTags()
+        }
+        refreshRelatedTags = {
+            relatedRow.removeAllViews()
+            val draft = tagInput.text.toString()
+            val found = StickerTagSuggestions.find(existingLibrary, tags, draft)
+            if (found.isEmpty()) {
+                relatedScroll.visibility = View.GONE
+            } else {
+                relatedScroll.visibility = View.VISIBLE
+                val related = StickerTagSuggestions.hasContext(tags, draft)
+                relatedRow.addView(label(
+                    if (related) "Relacionadas" else "Frecuentes", 11f, muted
+                ), LinearLayout.LayoutParams(-2, dp(34)).apply {
+                    rightMargin = dp(7)
+                })
+                if (related) {
+                    relatedRow.addView(label("Añadir todas (" + found.size + ")",
+                        12f, accent).apply {
+                        setPadding(dp(7), 0, dp(7), 0)
+                        background = surface(fieldBg, 16, stroke)
+                        setOnClickListener {
+                            val typed = tagInput.text.toString().split(",")
+                                .map { it.trim() }.filter { it.isNotBlank() }
+                            val complete = typed.filter { fragment ->
+                                fragment.length < 2 || found.none { item ->
+                                    item.label.startsWith(fragment, ignoreCase = true) &&
+                                        !item.label.equals(fragment, ignoreCase = true)
+                                }
+                            }
+                            val combined = StickerTagSuggestions.merge(
+                                tags, complete + found.map { it.label })
+                            tags.clear()
+                            tags.addAll(combined)
+                            tagInput.setText("")
+                            redrawTags()
+                        }
+                    }, LinearLayout.LayoutParams(-2, dp(32)).apply {
+                        rightMargin = dp(6)
+                    })
+                }
+                for (item in found) {
+                    relatedRow.addView(label("+ " + item.label, 12f, ink).apply {
+                        setPadding(dp(10), 0, dp(10), 0)
+                        background = surface(fieldBg, 16, stroke)
+                        setOnClickListener { addSuggestedTag(item.label, true) }
+                    }, LinearLayout.LayoutParams(-2, dp(32)).apply {
+                        rightMargin = dp(5)
+                    })
+                }
+            }
+        }
+        tagInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshRelatedTags?.invoke()
+            }
+            override fun afterTextChanged(text: Editable?) {}
+        })
+        refreshRelatedTags?.invoke()
 
         val emojiChoices = HorizontalScrollView(context).apply {
             visibility = View.GONE

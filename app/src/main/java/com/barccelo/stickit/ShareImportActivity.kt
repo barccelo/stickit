@@ -91,6 +91,7 @@ class ShareImportActivity : ComponentActivity() {
                         suggestedName = if (sharedMedia.size == 1)
                             fileName(sharedMedia.first()) else "Sticker",
                         packages = store.packNames(),
+                        tagLibrary = remember(sharedMedia) { store.all() },
                         allowArtwork = true,
                         onDismiss = { finish() },
                         onImport = { name, tags, pack, editAfterImport ->
