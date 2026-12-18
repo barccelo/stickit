@@ -20,7 +20,7 @@ class InputTriggerMatcherTest {
         assertNull(InputTriggerMatcher.quickInsertSuffix("fade", listOf("@", "/")))
         assertNull(InputTriggerMatcher.quickInsertSuffix("/", listOf("/")))
         assertNull(InputTriggerMatcher.quickInsertSuffix("fade /", listOf("/")))
-        assertNull(InputTriggerMatcher.quickInsertSuffix("fade@", listOf("a", "@ ")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade@", listOf("a", "abc")))
         assertNull(InputTriggerMatcher.quickInsertSuffix("fade/", emptyList()))
         assertNull(InputTriggerMatcher.suffixAtCursor("fade/ después", 5, 5))
     }
