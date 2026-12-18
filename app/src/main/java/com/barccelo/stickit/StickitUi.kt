@@ -166,12 +166,17 @@ fun StickitHome(
     shortcutEnabled: Boolean,
     shortcutPhrases: List<String>,
     emojiSuggestions: Boolean,
+    quickInsertEnabled: Boolean,
+    quickInsertMarkers: List<String>,
     pickerHeight: Int,
     onEnableShortcuts: () -> Unit,
     onEnableStickerKeyboard: () -> Unit,
     onAddShortcut: (String) -> Unit,
     onRemoveShortcut: (String) -> Unit,
     onToggleSuggestions: (Boolean) -> Unit,
+    onToggleQuickInsert: (Boolean) -> Unit,
+    onAddQuickInsertMarker: (String) -> Unit,
+    onRemoveQuickInsertMarker: (String) -> Unit,
     onChangePickerHeight: (Int) -> Unit,
     onShowPicker: () -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
@@ -665,6 +670,66 @@ fun StickitHome(
                                     }
                                     Switch(checked = emojiSuggestions, onCheckedChange = onToggleSuggestions)
                                 }
+                                HorizontalDivider(color = Stroke)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Inserción rápida", color = Ink,
+                                            fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text("Enviar el único sticker al escribir su código y un carácter",
+                                            color = Secondary, fontSize = 11.sp)
+                                    }
+                                    Switch(checked = quickInsertEnabled,
+                                        onCheckedChange = onToggleQuickInsert)
+                                }
+                                Text("Ejemplo: fade/ o fade@. Solo se envía cuando hay un único sticker coincidente y su nombre o etiqueta coincide exactamente. Se borra el código antes del envío.",
+                                    color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
+                                Text("Caracteres activadores", color = Ink,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    quickInsertMarkers.forEach { marker ->
+                                        InputChip(selected = false,
+                                            onClick = { onRemoveQuickInsertMarker(marker) },
+                                            label = { Text(marker, fontSize = 13.sp) },
+                                            trailingIcon = {
+                                                Icon(Icons.Outlined.Close,
+                                                    contentDescription = "Quitar carácter $marker",
+                                                    modifier = Modifier.size(14.dp))
+                                            },
+                                            shape = RoundedCornerShape(50))
+                                    }
+                                }
+                                var newQuickMarker by remember { mutableStateOf("") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = newQuickMarker,
+                                        onValueChange = { newQuickMarker = it.take(4) },
+                                        label = { Text("Añadir carácter") },
+                                        placeholder = { Text("@, /, //") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(13.dp)
+                                    )
+                                    FilledIconButton(
+                                        enabled = newQuickMarker.isNotBlank() &&
+                                            newQuickMarker.length in 1..4 &&
+                                            newQuickMarker.all {
+                                                !it.isLetterOrDigit() && !it.isWhitespace() &&
+                                                    !Character.isISOControl(it)
+                                            } && !quickInsertMarkers.contains(newQuickMarker) &&
+                                            quickInsertMarkers.size < 12,
+                                        onClick = {
+                                            onAddQuickInsertMarker(newQuickMarker)
+                                            newQuickMarker = ""
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.Add,
+                                            contentDescription = "Añadir activador rápido")
+                                    }
+                                }
+                                Text("Puedes activar varios caracteres a la vez. Si hay dos stickers coincidentes, Stickit mostrará las sugerencias normales en lugar de enviar.",
+                                    color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                                 HorizontalDivider(color = Stroke)
                                 Text("Altura del selector · $pickerHeight dp", color = Ink,
                                     fontSize = 13.sp, fontWeight = FontWeight.Medium)

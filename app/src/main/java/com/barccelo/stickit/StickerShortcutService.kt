@@ -47,6 +47,7 @@ class StickerShortcutService : AccessibilityService() {
     private lateinit var picker: StickerFloatingPicker
     private lateinit var store: StickerStore
     private var shortcutArmed = true
+    private var quickInsertBlockedUntil = 0L
     private var lastChatPackage: String? = null
     private var lastChatObservedAt = 0L
     private val handoffHandler = Handler(Looper.getMainLooper())
@@ -402,6 +403,71 @@ class StickerShortcutService : AccessibilityService() {
         removeTypedSuffix(rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT),
             suffix, ignoreCase = true)
 
+    /**
+     * Match EXACTLY the same set of stickers as the live suggestion bar.
+     * An exact registered tag wins over a partial prefix; otherwise a typed
+     * word fragment can suggest multiple stickers.
+     */
+    private fun suggestionsFor(input: String, library: List<Sticker>):
+        Pair<String, List<Sticker>>? {
+        val labels = library.flatMap { it.tagList() }
+        val exact = InputTriggerMatcher.exactLabel(input, labels)
+        if (exact != null) {
+            return exact to library.filter { sticker ->
+                sticker.tagList().any { it.equals(exact, ignoreCase = true) }
+            }
+        }
+        val suffix = input.takeLast(48)
+        return InputTriggerMatcher.trailingCandidates(suffix).firstNotNullOfOrNull {
+            candidate ->
+            val matches = library.filter { sticker ->
+                InputTriggerMatcher.matchesLabel(candidate, sticker.name) ||
+                    sticker.tagList().any {
+                        InputTriggerMatcher.matchesLabel(candidate, it)
+                    }
+            }
+            if (matches.isEmpty()) null else candidate to matches
+        }
+    }
+
+    /**
+     * Explicit final punctuation is a one-shot click on a uniquely matched
+     * sticker. Always delete the typed trigger+marker BEFORE committing media.
+     * If accessibility cannot clear it, leave the message untouched and do
+     * not insert anything.
+     */
+    private fun handleQuickInsert(source: AccessibilityNodeInfo,
+        beforeCaret: String, library: List<Sticker>): Boolean {
+        if (!ShortcutSettings.quickInsertEnabled(this)) return false
+        val quick = InputTriggerMatcher.quickInsertSuffix(
+            beforeCaret, ShortcutSettings.quickInsertMarkers(this)) ?: return false
+        // A fully registered label that ends in the marker belongs to that
+        // sticker itself, so do not reinterpret it as a send command.
+        val exactWithMarker = InputTriggerMatcher.exactLabel(
+            beforeCaret, library.flatMap { it.tagList() })
+        if (exactWithMarker != null && exactWithMarker.endsWith(quick.marker)) {
+            return false
+        }
+        val selection = suggestionsFor(quick.messageBeforeMarker, library) ?: return false
+        val sticker = selection.second.singleOrNull() ?: return false
+        val tag = selection.first
+        // A unique partial prefix ("fad" for "fade") is NOT a complete trigger.
+        if (!sticker.name.equals(tag, ignoreCase = true) &&
+            sticker.tagList().none { it.equals(tag, ignoreCase = true) }) return false
+        // Avoid consuming a URL segment or email address ending in a marker.
+        val start = quick.messageBeforeMarker.length - tag.length
+        if (start > 0 && quick.messageBeforeMarker[start - 1] in "/@:.") return false
+        val typed = tag + quick.marker
+        if (!removeTypedSuffix(source, typed, wordBoundary = true)) return false
+
+        quickInsertBlockedUntil = android.os.SystemClock.elapsedRealtime() + 850L
+        picker.hideSuggestions()
+        stopSuggestionWatch()
+        // Reuse the exact same WebP/IME handoff and clipboard fallback as a tap;
+        // do not change the selected keyboard or the animation pipeline here.
+        picker.sendQuickSticker(sticker)
+        return true
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !::picker.isInitialized) return
@@ -496,6 +562,10 @@ class StickerShortcutService : AccessibilityService() {
             return
         }
         val suffix = beforeCaret.takeLast(48)
+        if (android.os.SystemClock.elapsedRealtime() < quickInsertBlockedUntil) {
+            picker.hideSuggestions()
+            return
+        }
 
         val trigger = InputTriggerMatcher.shortcut(suffix, ShortcutSettings.phrases(this))
         if (trigger != null) {
@@ -512,29 +582,19 @@ class StickerShortcutService : AccessibilityService() {
         }
         shortcutArmed = true
 
-        if (!ShortcutSettings.suggestionsEnabled(this)) {
+        val suggestionEnabled = ShortcutSettings.suggestionsEnabled(this)
+        val quickEnabled = ShortcutSettings.quickInsertEnabled(this)
+        if (!suggestionEnabled && !quickEnabled) {
             picker.hideSuggestions()
             return
         }
-
         val catalog = catalog()
-        val labels = catalog.flatMap { it.tagList() }
-        val exact = InputTriggerMatcher.exactLabel(beforeCaret, labels)
-        val chosen = if (exact != null) {
-            exact to catalog.filter { sticker ->
-                sticker.tagList().any { it.equals(exact, ignoreCase = true) }
-            }
-        } else {
-            InputTriggerMatcher.trailingCandidates(suffix).firstNotNullOfOrNull { candidate ->
-                val found = catalog.filter { sticker ->
-                    InputTriggerMatcher.matchesLabel(candidate, sticker.name) ||
-                        sticker.tagList().any {
-                            InputTriggerMatcher.matchesLabel(candidate, it)
-                        }
-                }
-                if (found.isEmpty()) null else candidate to found
-            }
+        if (quickEnabled && handleQuickInsert(source, beforeCaret, catalog)) return
+        if (!suggestionEnabled) {
+            picker.hideSuggestions()
+            return
         }
+        val chosen = suggestionsFor(beforeCaret, catalog)
         if (chosen == null) {
             picker.hideSuggestions()
             return

@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputTriggerMatcherTest {
+    @Test fun quickInsertUsesConfiguredMarkersAndLongestFirst() {
+        assertEquals(InputTriggerMatcher.QuickInsertSuffix("fade", "/"),
+            InputTriggerMatcher.quickInsertSuffix("fade/", listOf("/", "@")))
+        assertEquals(InputTriggerMatcher.QuickInsertSuffix("fade", "@"),
+            InputTriggerMatcher.quickInsertSuffix("fade@", listOf("/", "@")))
+        assertEquals(InputTriggerMatcher.QuickInsertSuffix("fade", "//"),
+            InputTriggerMatcher.quickInsertSuffix("fade//", listOf("/", "//")))
+        assertEquals(InputTriggerMatcher.QuickInsertSuffix("😢", "/"),
+            InputTriggerMatcher.quickInsertSuffix("😢/", listOf("/")))
+    }
+
+    @Test fun quickInsertDoesNotAcceptUnconfiguredOrAmbiguousText() {
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade/", listOf("@")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade", listOf("@", "/")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("/", listOf("/")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade /", listOf("/")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade@", listOf("a", "@ ")))
+        assertNull(InputTriggerMatcher.quickInsertSuffix("fade/", emptyList()))
+        assertNull(InputTriggerMatcher.suffixAtCursor("fade/ después", 5, 5))
+    }
+
     @Test fun cursorMustBeAfterClosingPunctuation() {
         val message = "¿Cómo estás?"
         assertNull(InputTriggerMatcher.suffixAtCursor(message, 1, 1))

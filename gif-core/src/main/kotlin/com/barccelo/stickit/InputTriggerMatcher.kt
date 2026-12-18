@@ -22,6 +22,33 @@ object InputTriggerMatcher {
             selectionEnd == text.length
     }
 
+    data class QuickInsertSuffix(val messageBeforeMarker: String, val marker: String)
+
+    /**
+     * Recognize only explicitly configured punctuation endings, at the
+     * collapsed end-of-message caret validated by suffixAtCursor().
+     * Return the remaining text unchanged for the ordinary sticker matcher.
+     */
+    fun quickInsertSuffix(text: String, markers: Collection<String>): QuickInsertSuffix? =
+        markers.asSequence()
+            .map(String::trim)
+            .filter { marker ->
+                marker.length in 1..4 &&
+                    marker.all { !it.isLetterOrDigit() && !it.isWhitespace() &&
+                        !Character.isISOControl(it) }
+            }
+            .distinct()
+            .sortedByDescending(String::length)
+            .firstNotNullOfOrNull { marker ->
+                if (!text.endsWith(marker) || text.length <= marker.length) null
+                else {
+                    val before = text.dropLast(marker.length)
+                    if (before.isNotEmpty() && !before.last().isWhitespace())
+                        QuickInsertSuffix(before, marker)
+                    else null
+                }
+            }
+
     fun shortcut(text: String, shortcuts: Collection<String>): String? {
         if (text.isEmpty()) return null
         return shortcuts.asSequence()

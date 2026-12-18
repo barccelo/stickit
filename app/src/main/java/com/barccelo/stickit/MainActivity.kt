@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var shortcutEnabled by mutableStateOf(false)
     private var shortcutPhrases by mutableStateOf<List<String>>(listOf("STK"))
     private var emojiSuggestions by mutableStateOf(true)
+    private var quickInsertEnabled by mutableStateOf(false)
+    private var quickInsertMarkers by mutableStateOf<List<String>>(listOf("/"))
     private var pickerHeight by mutableIntStateOf(340)
 
     private var pendingImport by mutableStateOf<List<Uri>>(emptyList())
@@ -180,6 +182,8 @@ class MainActivity : ComponentActivity() {
                     shortcutEnabled = shortcutEnabled,
                     shortcutPhrases = shortcutPhrases,
                     emojiSuggestions = emojiSuggestions,
+                    quickInsertEnabled = quickInsertEnabled,
+                    quickInsertMarkers = quickInsertMarkers,
                     pickerHeight = pickerHeight,
                     onEnableShortcuts = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -197,6 +201,20 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleSuggestions = { enabled ->
                         ShortcutSettings.setSuggestionsEnabled(this, enabled)
+                        refreshShortcutSettings()
+                    },
+                    onToggleQuickInsert = { enabled ->
+                        ShortcutSettings.setQuickInsertEnabled(this, enabled)
+                        refreshShortcutSettings()
+                    },
+                    onAddQuickInsertMarker = { marker ->
+                        ShortcutSettings.saveQuickInsertMarkers(
+                            this, quickInsertMarkers + marker)
+                        refreshShortcutSettings()
+                    },
+                    onRemoveQuickInsertMarker = { marker ->
+                        ShortcutSettings.saveQuickInsertMarkers(
+                            this, quickInsertMarkers.filterNot { it == marker })
                         refreshShortcutSettings()
                     },
                     onChangePickerHeight = { height ->
@@ -657,6 +675,8 @@ class MainActivity : ComponentActivity() {
         shortcutEnabled = StickerShortcutService.isEnabled(this)
         shortcutPhrases = ShortcutSettings.phrases(this)
         emojiSuggestions = ShortcutSettings.suggestionsEnabled(this)
+        quickInsertEnabled = ShortcutSettings.quickInsertEnabled(this)
+        quickInsertMarkers = ShortcutSettings.quickInsertMarkers(this)
         pickerHeight = ShortcutSettings.panelHeightDp(this)
     }
 

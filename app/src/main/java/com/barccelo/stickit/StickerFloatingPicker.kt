@@ -585,6 +585,11 @@ class StickerFloatingPicker(
         }
     }
 
+    /** Same delivery path as tapping the sole sticker suggestion. */
+    fun sendQuickSticker(sticker: Sticker) {
+        copyAndClose(sticker)
+    }
+
     private fun copyAndClose(sticker: Sticker, removeEmoji: (() -> Boolean)? = null) {
         try {
             // Remove a trigger before keyboard focus changes. The main STK

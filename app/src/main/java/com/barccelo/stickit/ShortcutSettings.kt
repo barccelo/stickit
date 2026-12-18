@@ -40,6 +40,49 @@ object ShortcutSettings {
         prefs(context).edit().putString(SHORTCUTS, json.toString()).apply()
     }
 
+    // Quick insertion is opt-in: a suffix such as "/" or "@" sends a
+    // uniquely identified sticker only after the user explicitly types it.
+    // Stored as device-local preferences; no chat text is saved.
+    fun quickInsertEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("quick_insert_enabled", false)
+
+    fun setQuickInsertEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("quick_insert_enabled", enabled).apply()
+    }
+
+    fun isValidQuickInsertMarker(value: String): Boolean {
+        val valueTrimmed = value.trim()
+        return valueTrimmed.length in 1..4 &&
+            valueTrimmed.all { !it.isLetterOrDigit() && !it.isWhitespace() &&
+                !Character.isISOControl(it) }
+    }
+
+    fun quickInsertMarkers(context: Context): List<String> {
+        val raw = prefs(context).getString("quick_insert_markers_v1", null)
+            ?: return listOf("/")
+        return try {
+            val json = JSONArray(raw)
+            (0 until json.length()).mapNotNull { index ->
+                json.optString(index).trim()
+                    .takeIf(::isValidQuickInsertMarker)
+            }.distinct().take(12)
+        } catch (_: Exception) {
+            listOf("/")
+        }
+    }
+
+    fun saveQuickInsertMarkers(context: Context, markers: List<String>) {
+        val normalized = markers.map { it.trim() }
+            .filter(::isValidQuickInsertMarker)
+            .distinct()
+            .take(12)
+        val json = JSONArray()
+        normalized.forEach(json::put)
+        prefs(context).edit()
+            .putString("quick_insert_markers_v1", json.toString())
+            .apply()
+    }
+
     fun suggestionsEnabled(context: Context): Boolean =
         prefs(context).getBoolean("suggestions", true)
 
