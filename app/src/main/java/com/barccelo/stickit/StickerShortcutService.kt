@@ -441,24 +441,15 @@ class StickerShortcutService : AccessibilityService() {
         if (!ShortcutSettings.quickInsertEnabled(this)) return false
         val quick = InputTriggerMatcher.quickInsertSuffix(
             beforeCaret, ShortcutSettings.quickInsertMarkers(this)) ?: return false
-        // A fully registered label that ends in the marker belongs to that
-        // sticker itself, so do not reinterpret it as a send command.
-        val exactWithMarker = InputTriggerMatcher.exactLabel(
-            beforeCaret, library.flatMap { it.tagList() })
-        if (exactWithMarker != null && exactWithMarker.endsWith(quick.marker)) {
-            return false
-        }
         val selection = suggestionsFor(quick.messageBeforeMarker, library) ?: return false
+        // The live selector may have exactly one matching sticker even when
+        // the typed label is only a PREFIX of its saved name or tag.
         val sticker = selection.second.singleOrNull() ?: return false
-        val tag = selection.first
-        // A unique partial prefix ("fad" for "fade") is NOT a complete trigger.
-        if (!sticker.name.equals(tag, ignoreCase = true) &&
-            sticker.tagList().none { it.equals(tag, ignoreCase = true) }) return false
-        // Avoid consuming a URL segment or email address ending in a marker.
-        val start = quick.messageBeforeMarker.length - tag.length
-        if (start > 0 && quick.messageBeforeMarker[start - 1] in "/@:.") return false
-        val typed = tag + quick.marker
-        if (!removeTypedSuffix(source, typed, wordBoundary = true)) return false
+        val typed = InputTriggerMatcher.quickInsertTypedSuffix(
+            quick.messageBeforeMarker, selection.first) ?: return false
+        // Only delete precisely the text that the user really typed.
+        if (!removeTypedSuffix(source, typed + quick.marker, wordBoundary = true))
+            return false
 
         quickInsertBlockedUntil = android.os.SystemClock.elapsedRealtime() + 850L
         picker.hideSuggestions()
@@ -594,7 +585,12 @@ class StickerShortcutService : AccessibilityService() {
             picker.hideSuggestions()
             return
         }
-        val chosen = suggestionsFor(beforeCaret, catalog)
+        // After a configured marker, keep the same live matches visible when
+        // sending was not possible (multiple matches or an unsafe context).
+        val marker = if (quickEnabled) InputTriggerMatcher.quickInsertSuffix(
+            beforeCaret, ShortcutSettings.quickInsertMarkers(this)) else null
+        val searchText = marker?.messageBeforeMarker ?: beforeCaret
+        val chosen = suggestionsFor(searchText, catalog)
         if (chosen == null) {
             picker.hideSuggestions()
             return
@@ -603,8 +599,12 @@ class StickerShortcutService : AccessibilityService() {
             compareByDescending<Sticker> { it.favorite }
                 .thenByDescending { it.lastUsed }
                 .thenByDescending { it.uses })
+        val typedForRemoval = marker?.let {
+            InputTriggerMatcher.quickInsertTypedSuffix(searchText, chosen.first)
+                ?.plus(it.marker)
+        } ?: chosen.first
         picker.showSuggestions(chosen.first, matches) {
-            removeSuggestion(chosen.first)
+            removeSuggestion(typedForRemoval)
         }
         if (picker.hasSuggestions) watchSuggestions()
     }

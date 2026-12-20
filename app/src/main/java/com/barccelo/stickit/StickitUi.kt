@@ -57,6 +57,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 private val Indigo: Color @Composable get() = MaterialTheme.colorScheme.primary
@@ -981,8 +984,31 @@ fun CapsuleEditor(title: String, tokens: String, onChange: (String) -> Unit,
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val chips = tokens.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    val suggestions = remember(library, tokens, draft) {
-        StickerTagSuggestions.find(library, chips, draft)
+    var suggestionIndex by remember(library) {
+        mutableStateOf<StickerTagSuggestions.Index?>(null)
+    }
+    var suggestions by remember(library) {
+        mutableStateOf<List<SuggestedStickerTag>>(emptyList())
+    }
+    // Build the index outside the Compose/UI thread. It is reused for each key.
+    LaunchedEffect(library) {
+        suggestionIndex = withContext(Dispatchers.Default) {
+            StickerTagSuggestions.buildIndex(library)
+        }
+    }
+    LaunchedEffect(suggestionIndex, tokens, draft) {
+        val index = suggestionIndex
+        if (index == null) {
+            suggestions = emptyList()
+        } else {
+            val selected = chips.toList()
+            val typed = draft
+            // Cancel superseded queries while Gboard remains fully responsive.
+            delay(85L)
+            suggestions = withContext(Dispatchers.Default) {
+                index.find(selected, typed)
+            }
+        }
     }
     val related = StickerTagSuggestions.hasContext(chips, draft)
 

@@ -49,6 +49,34 @@ object InputTriggerMatcher {
                 }
             }
 
+    /**
+     * Return the LITERAL text to remove when a user inserts the configured
+     * punctuation after the sole live suggestion. Matches also include
+     * partial prefixes and separators like "brazos_cruz" for
+     * "brazos cruzados"; do not insist on exact saved labels.
+     */
+    fun quickInsertTypedSuffix(beforeMarker: String, matchedCandidate: String): String? {
+        val query = matchedCandidate.trim()
+        if (query.isEmpty() || beforeMarker.isEmpty()) return null
+        val tail = beforeMarker.takeLast(120)
+        for (start in tail.indices.reversed()) {
+            val raw = tail.substring(start)
+            if (raw.isEmpty() || raw.first().isWhitespace()) continue
+            val originalStart = beforeMarker.length - tail.length + start
+            if (originalStart > 0) {
+                val previous = beforeMarker[originalStart - 1]
+                if (previous.isLetterOrDigit() || previous in "/@:.") continue
+            }
+            if (raw.equals(query, ignoreCase = true) ||
+                (query.none { it == '_' || it == '-' } &&
+                    raw.split(Regex("[\\s_-]+")).filter { it.isNotBlank() }
+                        .joinToString(" ").equals(query, ignoreCase = true))) {
+                return raw
+            }
+        }
+        return null
+    }
+
     fun shortcut(text: String, shortcuts: Collection<String>): String? {
         if (text.isEmpty()) return null
         return shortcuts.asSequence()

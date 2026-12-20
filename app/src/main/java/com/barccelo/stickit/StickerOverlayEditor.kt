@@ -34,6 +34,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -85,6 +86,11 @@ internal class StickerOverlayEditor(
     private var rootView: View? = null
     private var windowParams: WindowManager.LayoutParams? = null
     private var focusableForEditing = false
+    private val tagWorker = Executors.newSingleThreadExecutor { job ->
+        Thread(job, "Stickit-TagSuggestions").apply { isDaemon = true }
+    }
+    private var pendingTagRefresh: Runnable? = null
+    private var tagQuerySerial = 0
 
     private val dark get() = AppearanceSettings.isDark(context)
     private val bg get() = if (dark) Color.rgb(40, 38, 45) else Color.WHITE
@@ -238,6 +244,7 @@ internal class StickerOverlayEditor(
         val tags = sticker.tagList().distinctBy { it.lowercase(Locale.ROOT) }
             .toMutableList()
         val existingLibrary = store.all().filter { it.id != sticker.id }
+        var suggestionIndex: StickerTagSuggestions.Index? = null
         var refreshRelatedTags: (() -> Unit)? = null
         title("Etiquetas")
         val chipScroller = HorizontalScrollView(context).apply {
@@ -332,15 +339,12 @@ internal class StickerOverlayEditor(
             }
             redrawTags()
         }
-        refreshRelatedTags = {
+        fun renderRelatedTags(found: List<SuggestedStickerTag>, related: Boolean) {
             relatedRow.removeAllViews()
-            val draft = tagInput.text.toString()
-            val found = StickerTagSuggestions.find(existingLibrary, tags, draft)
             if (found.isEmpty()) {
                 relatedScroll.visibility = View.GONE
             } else {
                 relatedScroll.visibility = View.VISIBLE
-                val related = StickerTagSuggestions.hasContext(tags, draft)
                 relatedRow.addView(label(
                     if (related) "Relacionadas" else "Frecuentes", 11f, muted
                 ), LinearLayout.LayoutParams(-2, dp(34)).apply {
@@ -380,6 +384,33 @@ internal class StickerOverlayEditor(
                         rightMargin = dp(5)
                     })
                 }
+            }
+        }
+
+        refreshRelatedTags = {
+            // This callback is invoked on EVERY Gboard edit. Never scan the
+            // library or rebuild 12 view chips synchronously with the keypress.
+            val generation = ++tagQuerySerial
+            pendingTagRefresh?.let(mainHandler::removeCallbacks)
+            val index = suggestionIndex
+            if (index == null) {
+                relatedScroll.visibility = View.GONE
+            } else {
+                val selected = tags.toList()
+                val draft = tagInput.text.toString()
+                val runnable = Runnable {
+                    tagWorker.execute {
+                        val suggestions = index.find(selected, draft)
+                        mainHandler.post {
+                            if (rootView != null && generation == tagQuerySerial) {
+                                renderRelatedTags(suggestions,
+                                    StickerTagSuggestions.hasContext(selected, draft))
+                            }
+                        }
+                    }
+                }
+                pendingTagRefresh = runnable
+                mainHandler.postDelayed(runnable, 85L)
             }
         }
         tagInput.addTextChangedListener(object : TextWatcher {
@@ -636,9 +667,24 @@ internal class StickerOverlayEditor(
         windowParams = params
         windows.addView(panel, params)
         rootView = panel
+        // Index sticker labels off the UI thread once per dialog. Typing only
+        // schedules a tiny, cancellable search on this single worker.
+        tagWorker.execute {
+            val index = StickerTagSuggestions.buildIndex(existingLibrary)
+            mainHandler.post {
+                if (rootView != null) {
+                    suggestionIndex = index
+                    refreshRelatedTags?.invoke()
+                }
+            }
+        }
     }
 
     fun close() {
+        tagQuerySerial++
+        pendingTagRefresh?.let(mainHandler::removeCallbacks)
+        pendingTagRefresh = null
+        tagWorker.shutdownNow()
         val view = rootView
         rootView = null
         windowParams = null

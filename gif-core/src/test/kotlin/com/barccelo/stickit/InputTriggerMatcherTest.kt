@@ -25,6 +25,19 @@ class InputTriggerMatcherTest {
         assertNull(InputTriggerMatcher.suffixAtCursor("fade/ después", 5, 5))
     }
 
+    @Test fun quickInsertUsesUniqueVisiblePrefixNotOnlyFullLabel() {
+        assertEquals("Guacha",
+            InputTriggerMatcher.quickInsertTypedSuffix("Guacha", "Guacha"))
+        assertEquals("salud",
+            InputTriggerMatcher.quickInsertTypedSuffix("salud", "salud"))
+        assertEquals("brazos_cruz",
+            InputTriggerMatcher.quickInsertTypedSuffix("hola brazos_cruz", "brazos cruz"))
+        assertNull(InputTriggerMatcher.quickInsertTypedSuffix("holafade", "fade"))
+        assertNull(InputTriggerMatcher.quickInsertTypedSuffix("email@fade", "fade"))
+        assertNull(InputTriggerMatcher.quickInsertTypedSuffix("fade", "no"))
+        assertNull(InputTriggerMatcher.quickInsertTypedSuffix("", "fade"))
+    }
+
     @Test fun cursorMustBeAfterClosingPunctuation() {
         val message = "¿Cómo estás?"
         assertNull(InputTriggerMatcher.suffixAtCursor(message, 1, 1))
