@@ -641,7 +641,7 @@ class StickerFloatingPicker(
      * opens more rows of the same tag without entering the full library.
      */
     fun showSuggestions(matchedEmoji: String, suggestedStickers: List<Sticker>,
-        removeEmoji: (() -> Boolean)? = null) {
+        removalSignature: String = "", removeEmoji: (() -> Boolean)? = null) {
         // A missing file used to count as a page entry even though its tile
         // could not render. Only count actual, readable sticker files; never
         // mutate the saved library or hide valid tags.
@@ -654,7 +654,8 @@ class StickerFloatingPicker(
             return
         }
         // The visible list drives the adapter, row count and signature alike.
-        val latest = matchedEmoji + ":" + stickers.joinToString(",") { it.id.toString() }
+        val latest = matchedEmoji + ":" + stickers.joinToString(",") { it.id.toString() } +
+            ":" + removalSignature
         if (suggestions != null && latest == suggestionSignature) return
         hideSuggestions()
 

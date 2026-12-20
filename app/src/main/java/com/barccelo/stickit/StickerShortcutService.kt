@@ -444,7 +444,13 @@ class StickerShortcutService : AccessibilityService() {
         val selection = suggestionsFor(quick.messageBeforeMarker, library) ?: return false
         // The live selector may have exactly one matching sticker even when
         // the typed label is only a PREFIX of its saved name or tag.
-        val sticker = selection.second.singleOrNull() ?: return false
+        // The visual selector excludes missing/unreadable assets. Count only
+        // the same sendable items so one VISIBLE sticker is always enough.
+        val visible = selection.second.distinctBy { it.id }.filter { candidate ->
+            val file = store.stickerFile(candidate)
+            file.isFile && file.length() > 0L
+        }
+        val sticker = visible.singleOrNull() ?: return false
         val typed = InputTriggerMatcher.quickInsertTypedSuffix(
             quick.messageBeforeMarker, selection.first) ?: return false
         // Only delete precisely the text that the user really typed.
@@ -603,7 +609,7 @@ class StickerShortcutService : AccessibilityService() {
             InputTriggerMatcher.quickInsertTypedSuffix(searchText, chosen.first)
                 ?.plus(it.marker)
         } ?: chosen.first
-        picker.showSuggestions(chosen.first, matches) {
+        picker.showSuggestions(chosen.first, matches, typedForRemoval) {
             removeSuggestion(typedForRemoval)
         }
         if (picker.hasSuggestions) watchSuggestions()
