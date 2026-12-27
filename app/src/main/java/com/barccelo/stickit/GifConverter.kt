@@ -94,6 +94,10 @@ object GifConverter {
                 }
             } else if (mime.startsWith("video/")) {
                 videoToGif(context, uri, destination)
+                // Encode the sending variant directly from the original video.
+                // The GIF remains unchanged for playback and compatibility.
+                try { StickerSendWebp.prepareVideo(context, uri, destination) }
+                catch (_: Exception) { /* Existing GIF conversion is the fallback. */ }
             } else {
                 importedStillImage = true
                 imageToGif(context, uri, destination)
