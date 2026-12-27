@@ -33,6 +33,80 @@ internal object StickerSendWebp {
     private const val MAX_STICKER_DURATION_MS = 10_000
     private const val MAX_SOURCE_BYTES = 20_000_000L
 
+    /** Video sending path: preserve 512px and full RGB before WebP encoding. */
+    @Synchronized
+    fun prepareVideo(context: Context, uri: Uri, gif: File): File? {
+        val retriever = android.media.MediaMetadataRetriever()
+        val temporary = File(gif.parentFile,
+            "${gif.nameWithoutExtension}.sending.pending.webp")
+        try {
+            retriever.setDataSource(context, uri)
+            val duration = retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: return null
+            if (duration !in 100L..MAX_STICKER_DURATION_MS.toLong()) return null
+            // Prefer sharper encodings, then reduce quality/fps only to fit WhatsApp.
+            for ((quality, frameCap) in listOf(85f to 110, 70f to 90,
+                60f to 75, 45f to 55, 30f to 40)) {
+                temporary.delete()
+                try {
+                    encodeVideo(context, retriever, duration.toInt(),
+                        quality, frameCap, temporary)
+                    if (isStickerCompatible(temporary))
+                        return publish(temporary, cached(gif))
+                } catch (_: Exception) { /* Next candidate. */ }
+            }
+            return null
+        } finally {
+            temporary.delete()
+            retriever.release()
+        }
+    }
+
+    private fun encodeVideo(
+        context: Context,
+        retriever: android.media.MediaMetadataRetriever,
+        durationMs: Int,
+        quality: Float,
+        frameCap: Int,
+        output: File
+    ) {
+        val samples = GifFrameTiming.samples(durationMs, frameCap = frameCap)
+        val encoder = WebPAnimEncoder(context, SIDE, SIDE,
+            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = true,
+                animParams = WebPMuxAnimParams(
+                    backgroundColor = Color.TRANSPARENT, loopCount = 0)))
+        try {
+            encoder.configure(WebPConfig(
+                lossless = WebPConfig.COMPRESSION_LOSSY,
+                quality = quality, method = 3,
+                alphaQuality = 90, threadLevel = 1),
+                WebPPreset.WEBP_PRESET_PICTURE)
+            var written = 0
+            var previousFrame: Bitmap? = null
+            try {
+                for (sample in samples) {
+                    val extracted = retriever.getFrameAtTime(
+                        sample.timeMs.toLong() * 1000L,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                    val frame = if (extracted != null) try {
+                        square(extracted)
+                    } finally { extracted.recycle() } else previousFrame
+                    if (frame != null) {
+                        encoder.addFrame(sample.timeMs.toLong(), frame)
+                        if (frame !== previousFrame) {
+                            previousFrame?.recycle()
+                            previousFrame = frame
+                        }
+                        written++
+                    }
+                }
+            } finally { previousFrame?.recycle() }
+            check(written == samples.size && written > 0)
+            encoder.assemble(durationMs.toLong(), Uri.fromFile(output))
+        } finally { encoder.release() }
+    }
+
     private fun sourceWebp(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.source.webp")
     private fun sourceGif(gif: File): File =
