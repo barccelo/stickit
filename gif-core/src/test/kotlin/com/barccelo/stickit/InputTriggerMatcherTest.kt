@@ -25,7 +25,29 @@ class InputTriggerMatcherTest {
         assertNull(InputTriggerMatcher.suffixAtCursor("fade/ después", 5, 5))
     }
 
-    @Test fun quickInsertUsesUniqueVisiblePrefixNotOnlyFullLabel() {
+    @Test fun quickInsertUsesFirstVisibleStickerInBarOrder() {
+        data class Candidate(
+            val id: Long, val favorite: Boolean, val lastUsed: Long,
+            val uses: Int, val available: Boolean = true
+        )
+        val unavailable = Candidate(1L, true, 120L, 99, false)
+        val recent = Candidate(2L, false, 100L, 1)
+        val favorite = Candidate(3L, true, 20L, 2)
+        val popular = Candidate(4L, true, 20L, 6)
+        val tied = Candidate(5L, true, 20L, 6)
+        fun rank(items: List<Candidate>) = InputTriggerMatcher.rankedSuggestions(
+            items, Candidate::id, Candidate::favorite, Candidate::lastUsed,
+            Candidate::uses, Candidate::available
+        )
+        val ordered = rank(listOf(recent, unavailable, favorite, popular, tied, popular))
+        assertEquals(listOf(4L, 5L, 3L, 2L), ordered.map { it.id })
+        assertEquals(popular, ordered.firstOrNull())
+        assertEquals(recent, rank(listOf(unavailable, recent)).firstOrNull())
+        assertNull(rank(listOf(unavailable)).firstOrNull())
+        assertNull(rank(emptyList()).firstOrNull())
+    }
+
+    @Test fun quickInsertUsesVisiblePrefixNotOnlyFullLabel() {
         assertEquals("Guacha",
             InputTriggerMatcher.quickInsertTypedSuffix("Guacha", "Guacha"))
         assertEquals("salud",
