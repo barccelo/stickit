@@ -430,9 +430,17 @@ class StickerShortcutService : AccessibilityService() {
         }
     }
 
+    private fun orderedSuggestions(candidates: List<Sticker>): List<Sticker> =
+        InputTriggerMatcher.rankedSuggestions(
+            candidates, Sticker::id, Sticker::favorite, Sticker::lastUsed, Sticker::uses
+        ) { candidate ->
+            val file = store.stickerFile(candidate)
+            file.isFile && file.length() > 0L
+        }
+
     /**
-     * Explicit final punctuation is a one-shot click on a uniquely matched
-     * sticker. Always delete the typed trigger+marker BEFORE committing media.
+     * Explicit final punctuation is a one-shot click on the first sticker
+     * in the suggestion bar. Always delete the typed trigger+marker BEFORE committing media.
      * If accessibility cannot clear it, leave the message untouched and do
      * not insert anything.
      */
@@ -442,15 +450,8 @@ class StickerShortcutService : AccessibilityService() {
         val quick = InputTriggerMatcher.quickInsertSuffix(
             beforeCaret, ShortcutSettings.quickInsertMarkers(this)) ?: return false
         val selection = suggestionsFor(quick.messageBeforeMarker, library) ?: return false
-        // The live selector may have exactly one matching sticker even when
-        // the typed label is only a PREFIX of its saved name or tag.
-        // The visual selector excludes missing/unreadable assets. Count only
-        // the same sendable items so one VISIBLE sticker is always enough.
-        val visible = selection.second.distinctBy { it.id }.filter { candidate ->
-            val file = store.stickerFile(candidate)
-            file.isFile && file.length() > 0L
-        }
-        val sticker = visible.singleOrNull() ?: return false
+        // Respect precisely the ordering and available assets of the suggestion bar.
+        val sticker = orderedSuggestions(selection.second).firstOrNull() ?: return false
         val typed = InputTriggerMatcher.quickInsertTypedSuffix(
             quick.messageBeforeMarker, selection.first) ?: return false
         // Only delete precisely the text that the user really typed.
@@ -592,7 +593,7 @@ class StickerShortcutService : AccessibilityService() {
             return
         }
         // After a configured marker, keep the same live matches visible when
-        // sending was not possible (multiple matches or an unsafe context).
+        // sending was not possible (no available sticker or an unsafe context).
         val marker = if (quickEnabled) InputTriggerMatcher.quickInsertSuffix(
             beforeCaret, ShortcutSettings.quickInsertMarkers(this)) else null
         val searchText = marker?.messageBeforeMarker ?: beforeCaret
@@ -601,10 +602,7 @@ class StickerShortcutService : AccessibilityService() {
             picker.hideSuggestions()
             return
         }
-        val matches = chosen.second.sortedWith(
-            compareByDescending<Sticker> { it.favorite }
-                .thenByDescending { it.lastUsed }
-                .thenByDescending { it.uses })
+        val matches = orderedSuggestions(chosen.second)
         val typedForRemoval = marker?.let {
             InputTriggerMatcher.quickInsertTypedSuffix(searchText, chosen.first)
                 ?.plus(it.marker)

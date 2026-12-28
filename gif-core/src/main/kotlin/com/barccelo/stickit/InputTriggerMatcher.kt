@@ -24,6 +24,21 @@ object InputTriggerMatcher {
 
     data class QuickInsertSuffix(val messageBeforeMarker: String, val marker: String)
 
+    /** One ranking for the suggestion bar and quick insertion. */
+    fun <T> rankedSuggestions(
+        candidates: List<T>,
+        id: (T) -> Long,
+        favorite: (T) -> Boolean,
+        lastUsed: (T) -> Long,
+        uses: (T) -> Int,
+        available: (T) -> Boolean
+    ): List<T> = candidates
+        .sortedWith(compareByDescending<T>(favorite)
+            .thenByDescending(lastUsed)
+            .thenByDescending(uses))
+        .distinctBy(id)
+        .filter(available)
+
     /**
      * Recognize only explicitly configured punctuation endings, at the
      * collapsed end-of-message caret validated by suffixAtCursor().
@@ -51,7 +66,7 @@ object InputTriggerMatcher {
 
     /**
      * Return the LITERAL text to remove when a user inserts the configured
-     * punctuation after the sole live suggestion. Matches also include
+     * punctuation after the live suggestions. Matches also include
      * partial prefixes and separators like "brazos_cruz" for
      * "brazos cruzados"; do not insist on exact saved labels.
      */

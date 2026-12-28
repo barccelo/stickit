@@ -678,13 +678,13 @@ fun StickitHome(
                                     Column(Modifier.weight(1f)) {
                                         Text("Inserción rápida", color = Ink,
                                             fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                        Text("Enviar el único sticker al escribir su código y un carácter",
+                                        Text("Enviar la primera sugerencia al escribir su código y un carácter",
                                             color = Secondary, fontSize = 11.sp)
                                     }
                                     Switch(checked = quickInsertEnabled,
                                         onCheckedChange = onToggleQuickInsert)
                                 }
-                                Text("Ejemplo: fade/ o fade@. Solo se envía cuando hay un único sticker coincidente y su nombre o etiqueta coincide exactamente. Se borra el código antes del envío.",
+                                Text("Ejemplo: fade/ o fade@. Si hay varias sugerencias, se envía la primera del listado; si no hay ninguna, no se envía nada. Se borra el código antes del envío.",
                                     color = Secondary, fontSize = 11.sp, lineHeight = 16.sp)
                                 Text("Caracteres activadores", color = Ink,
                                     fontSize = 12.sp, fontWeight = FontWeight.Medium)
