@@ -37,6 +37,7 @@ internal object StickerSendWebp {
     private const val MAX_STICKER_DURATION_MS = 10_000
     private const val MAX_SOURCE_BYTES = 20_000_000L
     private const val CACHE_REVISION = "source-fidelity-v1"
+    private const val VIDEO_REVISION = "video-original-v1"
 
     /** Video sending path: preserve 512px and full RGB before WebP encoding. */
     @Synchronized
@@ -63,7 +64,7 @@ internal object StickerSendWebp {
                     encodeVideo(context, retriever, duration.toInt(),
                         quality, frameCap, temporary, lossless)
                     if (isStickerCompatible(temporary))
-                        return publish(temporary, cached(gif))
+                        return publish(temporary, cached(gif), VIDEO_REVISION)
                 } catch (_: Exception) { /* Next candidate. */ }
             }
             return null
@@ -145,6 +146,14 @@ internal object StickerSendWebp {
     fun visualSource(gif: File): File = when (artworkKind(gif)) {
         StickerArtworkSource.Kind.ORIGINAL_WEBP -> sourceWebp(gif)
         StickerArtworkSource.Kind.ORIGINAL_GIF -> sourceGif(gif)
+        StickerArtworkSource.Kind.STORED_GIF -> {
+            // Video imports have a higher-resolution WebP made directly from
+            // the video. Do not preview their 256px indexed GIF derivative.
+            val videoCache = try {
+                revisionFile(gif).readText().trim() == VIDEO_REVISION
+            } catch (_: Exception) { false }
+            if (videoCache && isStickerCompatible(cached(gif))) cached(gif) else gif
+        }
         else -> gif
     }
 
@@ -186,7 +195,7 @@ internal object StickerSendWebp {
     fun restoreAfterUndo(gif: File) {
         invalidate(gif)
         val backup = undoWebp(gif)
-        if (isStickerCompatible(backup)) publish(backup, cached(gif))
+        if (isStickerCompatible(backup)) publish(backup, cached(gif), VIDEO_REVISION)
     }
 
     /** A compliant original WebP is always passed through byte-for-byte.
@@ -305,7 +314,8 @@ internal object StickerSendWebp {
         } finally { temporary.delete() }
     }
 
-    private fun publish(temp: File, output: File): File {
+    private fun publish(temp: File, output: File,
+        revision: String = CACHE_REVISION): File {
         try {
             Files.move(temp.toPath(), output.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
@@ -315,7 +325,7 @@ internal object StickerSendWebp {
                 StandardCopyOption.REPLACE_EXISTING)
         }
         File(output.parentFile, "${output.nameWithoutExtension}.rev")
-            .writeText(CACHE_REVISION)
+            .writeText(revision)
         return output
     }
 
