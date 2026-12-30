@@ -200,7 +200,7 @@ internal class StickerOverlayEditor(
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = surface(fieldBg, 9)
             try {
-                val picture = ImageDecoder.decodeDrawable(ImageDecoder.createSource(gif))
+                val picture = StickerSendWebp.preview(gif)
                 setImageDrawable(picture)
                 (picture as? AnimatedImageDrawable)?.start()
             } catch (_: Exception) { }

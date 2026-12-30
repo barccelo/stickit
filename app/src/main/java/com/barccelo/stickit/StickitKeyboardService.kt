@@ -399,16 +399,22 @@ class StickitKeyboardService : InputMethodService() {
             supported.any { ClipDescription.compareMimeTypes(type, it) }
 
         val options = mutableListOf<Pair<File, String>>()
+        // A GIF imported from the clipboard is already the exact media the
+        // user can paste in WhatsApp. Try that original before any WebP
+        // conversion; if the field rejects GIF, fall back to the sticker.
+        val directGif = StickerSendWebp.directGif(gif)
+        if (whatsapp && directGif != null) options.add(directGif to "image/gif")
         if (originalWebp != null && originalWebp.isFile && whatsapp) {
-            // Private WhatsApp rich-content sticker MIME. This MIME is
-            // intentionally tried before generic image/webp or image/gif.
+            // Private WhatsApp sticker MIME is the fallback for an original
+            // GIF, or the primary route for an original WebP sticker.
             options.add(originalWebp to "image/webp.wasticker")
         }
         if (originalWebp != null && originalWebp.isFile &&
             !whatsapp && accepts("image/webp")) {
             options.add(originalWebp to "image/webp")
         }
-        if (gif.isFile && (whatsapp || accepts("image/gif"))) {
+        if (gif.isFile && (whatsapp || accepts("image/gif")) &&
+            directGif == null) {
             options.add(gif to "image/gif")
         }
 
@@ -464,8 +470,7 @@ class StickitKeyboardService : InputMethodService() {
             (preview.drawable as? AnimatedImageDrawable)?.stop()
             preview.setImageDrawable(null)
             try {
-                val image = ImageDecoder.decodeDrawable(
-                    ImageDecoder.createSource(store.stickerFile(sticker)))
+                val image = StickerSendWebp.preview(store.stickerFile(sticker))
                 preview.setImageDrawable(image)
                 (image as? AnimatedImageDrawable)?.start()
             } catch (_: Exception) {}

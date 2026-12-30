@@ -398,8 +398,7 @@ class StickerFloatingPicker(
                 val sticker = visibleItems[position]
                 view.contentDescription = "Copiar ${sticker.name}"
                 try {
-                    val drawable = ImageDecoder.decodeDrawable(
-                        ImageDecoder.createSource(store.stickerFile(sticker)))
+                    val drawable = StickerSendWebp.preview(store.stickerFile(sticker))
                     view.setImageDrawable(drawable)
                     (drawable as? AnimatedImageDrawable)?.start()
                 } catch (_: Exception) { }
@@ -520,9 +519,7 @@ class StickerFloatingPicker(
         setPadding(dp(5), dp(5), dp(5), dp(5))
         background = shape(tileBg, 12)
         try {
-            val drawable = ImageDecoder.decodeDrawable(
-                ImageDecoder.createSource(store.stickerFile(sticker))
-            )
+            val drawable = StickerSendWebp.preview(store.stickerFile(sticker))
             setImageDrawable(drawable)
             (drawable as? AnimatedImageDrawable)?.start()
         } catch (_: Exception) { }
@@ -827,8 +824,7 @@ class StickerFloatingPicker(
                 val sticker = stickers[stickerIndex(position)]
                 image.contentDescription = "Enviar sugerencia: ${sticker.name}"
                 try {
-                    val drawable = ImageDecoder.decodeDrawable(
-                        ImageDecoder.createSource(store.stickerFile(sticker)))
+                    val drawable = StickerSendWebp.preview(store.stickerFile(sticker))
                     image.setImageDrawable(drawable)
                     (drawable as? AnimatedImageDrawable)?.start()
                 } catch (_: Exception) { }

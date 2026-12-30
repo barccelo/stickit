@@ -2,12 +2,15 @@ package com.barccelo.stickit
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
+import com.aureusapps.android.webpandroid.decoder.WebPDecoder
 import com.aureusapps.android.webpandroid.encoder.WebPAnimEncoder
 import com.aureusapps.android.webpandroid.encoder.WebPAnimEncoderOptions
 import com.aureusapps.android.webpandroid.encoder.WebPConfig
@@ -16,6 +19,7 @@ import com.aureusapps.android.webpandroid.encoder.WebPPreset
 import com.bumptech.glide.gifdecoder.GifHeader
 import com.bumptech.glide.gifdecoder.GifHeaderParser
 import com.bumptech.glide.gifdecoder.StandardGifDecoder
+import androidx.core.content.FileProvider
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.file.Files
@@ -32,6 +36,8 @@ internal object StickerSendWebp {
     private const val MAX_WEBP_BYTES = 500_000L
     private const val MAX_STICKER_DURATION_MS = 10_000
     private const val MAX_SOURCE_BYTES = 20_000_000L
+    private const val CACHE_REVISION = "source-fidelity-v1"
+    private const val VIDEO_REVISION = "video-original-v1"
 
     /** Video sending path: preserve 512px and full RGB before WebP encoding. */
     @Synchronized
@@ -45,15 +51,20 @@ internal object StickerSendWebp {
                 android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
             )?.toLongOrNull() ?: return null
             if (duration !in 100L..MAX_STICKER_DURATION_MS.toLong()) return null
-            // Prefer sharper encodings, then reduce quality/fps only to fit WhatsApp.
-            for ((quality, frameCap) in listOf(85f to 110, 70f to 90,
-                60f to 75, 45f to 55, 30f to 40)) {
+            // Start with lossless RGB; only lower quality to meet the sticker
+            // size limit. Keep the existing frame schedule and compatible
+            // encoder settings as the final fallback.
+            for ((quality, frameCap, lossless) in listOf(
+                Triple(100f, 110, true), Triple(95f, 110, false),
+                Triple(90f, 110, false), Triple(85f, 110, false),
+                Triple(70f, 90, false), Triple(60f, 75, false),
+                Triple(45f, 55, false), Triple(30f, 40, false))) {
                 temporary.delete()
                 try {
                     encodeVideo(context, retriever, duration.toInt(),
-                        quality, frameCap, temporary)
+                        quality, frameCap, temporary, lossless)
                     if (isStickerCompatible(temporary))
-                        return publish(temporary, cached(gif))
+                        return publish(temporary, cached(gif), VIDEO_REVISION)
                 } catch (_: Exception) { /* Next candidate. */ }
             }
             return null
@@ -69,19 +80,16 @@ internal object StickerSendWebp {
         durationMs: Int,
         quality: Float,
         frameCap: Int,
-        output: File
+        output: File,
+        lossless: Boolean = false
     ) {
         val samples = GifFrameTiming.samples(durationMs, frameCap = frameCap)
         val encoder = WebPAnimEncoder(context, SIDE, SIDE,
-            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = true,
+            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = !lossless,
                 animParams = WebPMuxAnimParams(
                     backgroundColor = Color.TRANSPARENT, loopCount = 0)))
         try {
-            encoder.configure(WebPConfig(
-                lossless = WebPConfig.COMPRESSION_LOSSY,
-                quality = quality, method = 3,
-                alphaQuality = 90, threadLevel = 1),
-                WebPPreset.WEBP_PRESET_PICTURE)
+            configureEncoder(encoder, quality, lossless)
             var written = 0
             var previousFrame: Bitmap? = null
             try {
@@ -114,34 +122,113 @@ internal object StickerSendWebp {
     private fun cached(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.send.webp")
 
-    /**
-     * A source WebP can be any dimensions/size (e.g. gallery imports).
-     * WhatsApp's sticker MIME requires 512×512 and a small payload.
-     * Keep original WhatsApp stickers byte-for-byte when they comply;
-     * otherwise use the separately prepared and validated .send.webp.
-     */
+    private fun edited(gif: File): Boolean =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.unedited.gif").isFile
+
+    private fun artworkKind(gif: File): StickerArtworkSource.Kind =
+        StickerArtworkSource.choose(edited(gif), sourceWebp(gif).isFile,
+            sourceGif(gif).isFile)
+
+    /** Prefer the exact animated GIF when the user imported a GIF. It is
+     * already a valid GIF: do not round-trip it through 256-color GIFs or a
+     * lossy WebP merely to send it. An edit always takes precedence. */
+    fun directGif(gif: File): File? {
+        if (File(gif.parentFile, "${gif.nameWithoutExtension}.still").isFile) return null
+        return when (artworkKind(gif)) {
+            StickerArtworkSource.Kind.EDITED_GIF -> gif.takeIf { it.isFile }
+            StickerArtworkSource.Kind.ORIGINAL_GIF -> sourceGif(gif)
+            else -> null
+        }
+    }
+
+    /** Preview the retained original instead of the quantized GIF derivative.
+     * The editor's current pixels must remain visible after a visual edit. */
+    fun visualSource(gif: File): File = when (artworkKind(gif)) {
+        StickerArtworkSource.Kind.ORIGINAL_WEBP -> sourceWebp(gif)
+        StickerArtworkSource.Kind.ORIGINAL_GIF -> sourceGif(gif)
+        StickerArtworkSource.Kind.STORED_GIF -> {
+            // Video imports have a higher-resolution WebP made directly from
+            // the video. Do not preview their 256px indexed GIF derivative.
+            val videoCache = try {
+                revisionFile(gif).readText().trim() == VIDEO_REVISION
+            } catch (_: Exception) { false }
+            if (videoCache && isStickerCompatible(cached(gif))) cached(gif) else gif
+        }
+        else -> gif
+    }
+
+    /** Bound preview decoding without first converting the artwork to GIF. */
+    fun preview(gif: File): android.graphics.drawable.Drawable {
+        val source = visualSource(gif)
+        return ImageDecoder.decodeDrawable(ImageDecoder.createSource(source)) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val largest = maxOf(w, h)
+            if (largest > SIDE) {
+                decoder.setTargetSize((w.toLong() * SIDE / largest).toInt().coerceAtLeast(1),
+                    (h.toLong() * SIDE / largest).toInt().coerceAtLeast(1))
+            }
+        }
+    }
+
+    private fun revisionFile(gif: File) =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.send.rev")
+
+    private fun undoWebp(gif: File) =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.unedited.webp")
+
+    /** A video import may have no retained source except its high-resolution
+     * send WebP. Preserve that representation before editing the GIF. */
+    fun preserveForUndo(gif: File) {
+        if (sourceWebp(gif).isFile || sourceGif(gif).isFile) return
+        val send = cached(gif)
+        val backup = undoWebp(gif)
+        if (isStickerCompatible(send) && !backup.exists()) send.copyTo(backup)
+    }
+
+    /** Invalidate only derived send files after an actual artwork change. */
+    fun invalidate(gif: File) {
+        cached(gif).delete()
+        revisionFile(gif).delete()
+    }
+
+    fun restoreAfterUndo(gif: File) {
+        invalidate(gif)
+        val backup = undoWebp(gif)
+        if (isStickerCompatible(backup)) publish(backup, cached(gif), VIDEO_REVISION)
+    }
+
+    /** A compliant original WebP is always passed through byte-for-byte.
+     * Otherwise use only a fresh, versioned send cache for retained originals.
+     * Old video-only caches have no original to rebuild from, so keep them. */
     fun ready(gif: File): File? {
-        // v0.6.22–0.6.23 cached high-quality WebPs that some WhatsApp
-        // versions reject at the input connection. Restore the proven
-        // v0.6.21 encoder on first use, without touching the source GIF,
-        // source WebP, sticker database, tags, or packages.
-        val revision = File(gif.parentFile, "${gif.nameWithoutExtension}.send.rev")
-        if (revision.isFile) {
-            try {
-                if (revision.readText().trim() == "high-fidelity-v2") {
-                    cached(gif).delete()
-                }
-                revision.delete()
-            } catch (_: Exception) { }
+        val kind = artworkKind(gif)
+        if (kind == StickerArtworkSource.Kind.ORIGINAL_WEBP) {
+            val original = sourceWebp(gif)
+            if (isStickerCompatible(original)) return original
         }
-        val original = sourceWebp(gif)
-        if (isStickerCompatible(original)) return original
-        val raw = sourceGif(gif).takeIf { it.isFile } ?: gif
         val output = cached(gif)
+        val needsRevision = kind != StickerArtworkSource.Kind.STORED_GIF
+        val revisionOk = !needsRevision || try {
+            revisionFile(gif).readText().trim() == CACHE_REVISION
+        } catch (_: Exception) { false }
+        val newestSource = maxOf(gif.lastModified(), visualSource(gif).lastModified())
         return output.takeIf {
-            it.lastModified() >= raw.lastModified() &&
-                isStickerCompatible(it)
+            revisionOk && it.lastModified() >= newestSource && isStickerCompatible(it)
         }
+    }
+
+    private fun configureEncoder(encoder: WebPAnimEncoder, quality: Float,
+        lossless: Boolean) {
+        // Use the previously compatible mux/encoder settings. Disable mixed
+        // compression for the lossless attempt: otherwise libwebp may choose
+        // a lossy frame even when lossless was requested.
+        encoder.configure(WebPConfig(
+            lossless = if (lossless) WebPConfig.COMPRESSION_LOSSLESS
+                else WebPConfig.COMPRESSION_LOSSY,
+            quality = quality, method = 3, alphaQuality = 100,
+            threadLevel = 1, nearLossless = 100),
+            WebPPreset.WEBP_PRESET_PICTURE)
     }
 
     private fun isStickerCompatible(file: File): Boolean {
@@ -162,7 +249,11 @@ internal object StickerSendWebp {
     fun prepare(context: Context, gif: File): File? {
         ready(gif)?.let { return it }
         if (!gif.isFile || gif.length() !in 30L..MAX_SOURCE_BYTES) return null
-        val source = sourceGif(gif).takeIf { it.isFile } ?: gif
+        if (artworkKind(gif) == StickerArtworkSource.Kind.ORIGINAL_WEBP) {
+            return prepareOriginalWebp(context, gif)
+        }
+        // Never replace a visual edit with the unedited original.
+        val source = if (edited(gif)) gif else sourceGif(gif).takeIf { it.isFile } ?: gif
         if (source.length() !in 30L..MAX_SOURCE_BYTES) return null
 
         val bytes = source.readBytes()
@@ -206,11 +297,15 @@ internal object StickerSendWebp {
                 return null
             }
 
-            for ((quality, frameCap) in listOf(65f to 110, 45f to 75, 30f to 46)) {
+            for ((quality, frameCap, lossless) in listOf(
+                Triple(100f, 110, true), Triple(95f, 110, false),
+                Triple(90f, 110, false), Triple(85f, 110, false),
+                Triple(75f, 110, false), Triple(65f, 110, false),
+                Triple(45f, 75, false), Triple(30f, 46, false))) {
                 temporary.delete()
                 try {
                     encodeAnimated(context, bytes, header, delays, durationMs,
-                        quality, frameCap, temporary)
+                        quality, frameCap, temporary, lossless)
                     if (isStickerCompatible(temporary))
                         return publish(temporary, final)
                 } catch (_: Exception) { }
@@ -219,7 +314,8 @@ internal object StickerSendWebp {
         } finally { temporary.delete() }
     }
 
-    private fun publish(temp: File, output: File): File {
+    private fun publish(temp: File, output: File,
+        revision: String = CACHE_REVISION): File {
         try {
             Files.move(temp.toPath(), output.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
@@ -228,7 +324,85 @@ internal object StickerSendWebp {
             Files.move(temp.toPath(), output.toPath(),
                 StandardCopyOption.REPLACE_EXISTING)
         }
+        File(output.parentFile, "${output.nameWithoutExtension}.rev")
+            .writeText(revision)
         return output
+    }
+
+    /** Resize directly from the retained WebP's composited ARGB frames.
+     * Going through the 256px indexed GIF introduces a second quantization
+     * and loses details and alpha before WebP encoding. */
+    private fun prepareOriginalWebp(context: Context, gif: File): File? {
+        val source = sourceWebp(gif)
+        if (source.length() !in 30L..MAX_SOURCE_BYTES) return null
+        val still = File(gif.parentFile, "${gif.nameWithoutExtension}.still").isFile
+        val temporary = File(gif.parentFile,
+            "${gif.nameWithoutExtension}.sending.pending.webp")
+        try {
+            for ((quality, lossless) in listOf(
+                100f to true, 95f to false, 90f to false,
+                85f to false, 75f to false, 65f to false,
+                45f to false, 30f to false)) {
+                temporary.delete()
+                try {
+                    if (still) {
+                        val original = BitmapFactory.decodeFile(source.absolutePath) ?: return null
+                        try {
+                            val frame = square(original)
+                            try {
+                                temporary.outputStream().use { stream ->
+                                    val format = if (lossless) Bitmap.CompressFormat.WEBP_LOSSLESS
+                                        else Bitmap.CompressFormat.WEBP_LOSSY
+                                    check(frame.compress(format, quality.toInt(), stream))
+                                }
+                            } finally { frame.recycle() }
+                        } finally { original.recycle() }
+                    } else {
+                        encodeOriginalWebp(context, source, quality, lossless, temporary)
+                    }
+                    if (isStickerCompatible(temporary))
+                        return publish(temporary, cached(gif))
+                } catch (_: Exception) { /* Try the next compatible profile. */ }
+            }
+            return null
+        } finally { temporary.delete() }
+    }
+
+    private fun encodeOriginalWebp(context: Context, source: File,
+        quality: Float, lossless: Boolean, output: File) {
+        val decoder = WebPDecoder(context)
+        try {
+            decoder.setDataSource(FileProvider.getUriForFile(context,
+                "${context.packageName}.fileprovider", source))
+            val info = decoder.decodeInfo()
+            require(info.width in 1..4096 && info.height in 1..4096)
+            val encoder = WebPAnimEncoder(context, SIDE, SIDE,
+                WebPAnimEncoderOptions(minimizeSize = false, allowMixed = !lossless,
+                    animParams = WebPMuxAnimParams(
+                        backgroundColor = Color.TRANSPARENT, loopCount = 0)))
+            try {
+                configureEncoder(encoder, quality, lossless)
+                var endMs = 0L
+                var frames = 0
+                while (decoder.hasNextFrame()) {
+                    require(++frames <= WebPFrameTiming.MAX_SOURCE_FRAMES)
+                    val decoded = decoder.decodeNextFrame()
+                    // The native decoder owns and reuses this bitmap. Never
+                    // recycle it; only recycle the independent square copy.
+                    val bitmap = requireNotNull(decoded.frame)
+                    val nextEnd = decoded.timestamp.toLong()
+                    require(nextEnd >= endMs && nextEnd <= MAX_STICKER_DURATION_MS)
+                    if (nextEnd > endMs) {
+                        val frame = square(bitmap)
+                        try { encoder.addFrame(endMs, frame) }
+                        finally { frame.recycle() }
+                        endMs = nextEnd
+                    }
+                }
+                require(frames > 1 && endMs >= 100)
+                encoder.assemble(endMs, Uri.fromFile(output))
+            } finally { encoder.release() }
+        } finally { decoder.release() }
     }
 
     private fun decoder(bytes: ByteArray, header: GifHeader): StandardGifDecoder =
@@ -257,7 +431,8 @@ internal object StickerSendWebp {
 
     private fun encodeAnimated(context: Context, bytes: ByteArray,
         header: GifHeader, delays: List<Int>, durationMs: Int,
-        quality: Float, frameCap: Int, output: File) {
+        quality: Float, frameCap: Int, output: File,
+        lossless: Boolean = false) {
         val samples = GifFrameTiming.samples(durationMs, frameCap = frameCap)
         val selection = GifFrameTiming.sourceIndicesFor(delays,
             samples.map {
@@ -266,15 +441,11 @@ internal object StickerSendWebp {
             })
         val reader = decoder(bytes, header)
         val encoder = WebPAnimEncoder(context, SIDE, SIDE,
-            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = true,
+            WebPAnimEncoderOptions(minimizeSize = false, allowMixed = !lossless,
                 animParams = WebPMuxAnimParams(
                     backgroundColor = Color.TRANSPARENT, loopCount = 0)))
         try {
-            encoder.configure(WebPConfig(
-                lossless = WebPConfig.COMPRESSION_LOSSY,
-                quality = quality, method = 3,
-                alphaQuality = 90, threadLevel = 1),
-                WebPPreset.WEBP_PRESET_PICTURE)
+            configureEncoder(encoder, quality, lossless)
             var outputIndex = 0
             for (inputIndex in 0..selection.last()) {
                 reader.advance()

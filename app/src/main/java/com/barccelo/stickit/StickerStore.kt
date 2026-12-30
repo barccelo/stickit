@@ -295,10 +295,12 @@ class StickerStore(private val appContext: Context) :
             File(folder, "${base}.source.gif").delete()
             File(folder, "${base}.source.webp").delete()
             File(folder, "${base}.send.webp").delete()
+            File(folder, "${base}.send.rev").delete()
             File(folder, "${base}.sending.pending.webp").delete()
             File(folder, "${base}.still").delete()
             File(folder, "${base}.whatsapp.mp4").delete()
             File(folder, "${base}.unedited.gif").delete()
+            File(folder, "${base}.unedited.webp").delete()
         }
     }
 
@@ -331,10 +333,12 @@ class StickerStore(private val appContext: Context) :
         File(folder, "${base}.source.gif").delete()
         File(folder, "${base}.source.webp").delete()
         File(folder, "${base}.send.webp").delete()
+        File(folder, "${base}.send.rev").delete()
         File(folder, "${base}.sending.pending.webp").delete()
         File(folder, "${base}.still").delete()
         File(folder, "${base}.whatsapp.mp4").delete()
         File(folder, "${base}.unedited.gif").delete()
+        File(folder, "${base}.unedited.webp").delete()
     }
 
     fun stickerFile(sticker: Sticker): File = File(File(appContext.filesDir, "stickers"), sticker.fileName)
@@ -373,8 +377,9 @@ object ClipboardBridge {
 
     fun shareGif(context: Context, file: File) {
         require(file.isFile && file.extension.equals("gif", ignoreCase = true))
+        val media = StickerSendWebp.directGif(file) ?: file
         val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file)
+            context, "${context.packageName}.fileprovider", media)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/gif"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -390,8 +395,9 @@ object ClipboardBridge {
 
     fun copyGif(context: Context, file: File) {
         require(file.exists() && file.extension.equals("gif", ignoreCase = true))
+        val media = StickerSendWebp.directGif(file) ?: file
         val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
+            context, "${context.packageName}.fileprovider", media
         )
         val clip = ClipData.newUri(context.contentResolver, "Stickit GIF", uri)
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)

@@ -156,6 +156,8 @@ object GifConverter {
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
                 )
             }
+            StickerSendWebp.invalidate(file)
+            File(file.parentFile, "${file.nameWithoutExtension}.unedited.gif").delete()
         } finally {
             temporary.delete()
         }
@@ -199,6 +201,8 @@ object GifConverter {
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
                 )
             }
+            StickerSendWebp.invalidate(file)
+            File(file.parentFile, "${file.nameWithoutExtension}.unedited.gif").delete()
         } finally {
             temporary.delete()
         }
