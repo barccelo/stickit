@@ -241,3 +241,10 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - Se conserva el envío automático al chat y la restauración del teclado habitual. Los GIF más largos que los límites de sticker de WhatsApp continúan enviándose mediante `commitContent(image/gif)` cuando WhatsApp lo admita; no se recortan.
 
 - **Ajuste adicional:** WhatsApp distingue WebP estático (máximo 100 KB) de animado (máximo 500 KB); el analizador VP8X comprueba el indicador de animación. Se corrige el error previo que dejaba pasar imágenes estáticas de más de 100 KB y se añaden niveles de compresión para que puedan enviarse sin pasos manuales. Requisitos contrastados con la documentación oficial de WhatsApp.
+
+## Stickit 0.6.41 — fidelidad de animaciones importadas
+
+- Los GIF originales se previsualizan y, al compartir/copiar, se reutilizan sin recodificar. En WhatsApp el puente intenta primero entregar ese GIF original y conserva WebP como alternativa si el campo no lo acepta.
+- Los WebP originales compatibles se entregan intactos. Si necesitan ajustarse al formato de sticker, se reconstruyen **desde sus fotogramas originales en color**, no desde el GIF intermedio de 256 px y paleta limitada.
+- Para las copias de envío se intenta primero WebP sin pérdida y luego perfiles de alta calidad antes de bajar la calidad para cumplir el límite de tamaño. Los originales y las etiquetas no se modifican; las ediciones visuales siguen teniendo prioridad.
+- Las cachés antiguas de originales se regeneran bajo demanda. Las ediciones y restauraciones invalidan solo la copia de envío, no el original. WhatsApp puede volver a procesar el contenido; la comparación final requiere probarlo en el teléfono.

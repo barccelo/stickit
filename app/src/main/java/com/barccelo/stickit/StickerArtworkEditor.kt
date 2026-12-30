@@ -121,6 +121,7 @@ object StickerArtworkEditor {
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                 Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            StickerSendWebp.invalidate(file)
         } finally {
             decoder.clear()
             tmp.delete()
@@ -194,6 +195,7 @@ object StickerArtworkEditor {
         } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
             Files.move(saved.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+        StickerSendWebp.invalidate(file)
     }
 
     private fun render(input: Bitmap, settings: ArtworkEdits): IntArray {

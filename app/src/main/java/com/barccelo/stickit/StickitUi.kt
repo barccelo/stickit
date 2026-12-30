@@ -76,7 +76,7 @@ fun StickerPreview(file: File, modifier: Modifier = Modifier) {
             ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 try {
-                    val image = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))
+                    val image = StickerSendWebp.preview(file)
                     setImageDrawable(image)
                     (image as? AnimatedImageDrawable)?.start()
                 } catch (_: Exception) { setImageDrawable(null) }

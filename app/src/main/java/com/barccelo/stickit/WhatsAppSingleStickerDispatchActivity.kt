@@ -36,6 +36,7 @@ class WhatsAppSingleStickerDispatchActivity : Activity() {
         /** Animated WhatsApp sticker input: 512x512 WebP, at most 500 KB. */
         fun canSendOriginal(gif: File): Boolean {
             val source = originalWebp(gif)
+            if (StickerSendWebp.visualSource(gif) != source) return false
             if (!source.isFile || source.length() !in 30L..MAX_WEBP_BYTES.toLong()) {
                 return false
             }
