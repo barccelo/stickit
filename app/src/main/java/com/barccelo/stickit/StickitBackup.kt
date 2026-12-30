@@ -87,7 +87,14 @@ object StickitBackup {
             row.put("uses", sticker.uses)
             media.add("media/$id.gif" to source)
             val stem = File(sticker.fileName).nameWithoutExtension
-            for (extension in listOf("source.gif", "source.webp", "unedited.gif")) {
+            // Older video imports may have no source file other than their
+            // high-resolution send WebP. Include it in a portable backup.
+            val hasSource = File(folder, "${stem}.source.gif").isFile ||
+                File(folder, "${stem}.source.webp").isFile
+            val extensions = mutableListOf("source.gif", "source.webp",
+                "unedited.gif", "unedited.webp")
+            if (!hasSource) extensions.add("send.webp")
+            for (extension in extensions) {
                 val original = File(folder, "${stem}.${extension}")
                 if (original.isFile) {
                     val key = extension.replace(".", "_")
@@ -135,7 +142,7 @@ object StickitBackup {
                         val name = entry.name
                         require(!entry.isDirectory) { "Entrada no válida: $name" }
                         require(name == MANIFEST ||
-                            Regex("^(media|originals)/[a-zA-Z0-9-]{36}\\.(gif|webp|source\\.gif|source\\.webp|unedited\\.gif)$").matches(name)
+                            Regex("^(media|originals)/[a-zA-Z0-9-]{36}\\.(gif|webp|source\\.gif|source\\.webp|unedited\\.gif|unedited\\.webp|send\\.webp)$").matches(name)
                         ) { "El respaldo contiene una ruta no permitida" }
                         val dest = File(temporary, UUID.randomUUID().toString())
                         var bytes = 0L
@@ -210,7 +217,9 @@ object StickitBackup {
                     for ((key, extension) in listOf(
                         "source_gif" to "source.gif",
                         "source_webp" to "source.webp",
-                        "unedited_gif" to "unedited.gif"
+                        "unedited_gif" to "unedited.gif",
+                        "unedited_webp" to "unedited.webp",
+                        "send_webp" to "send.webp"
                     )) {
                         if (row.has(key)) {
                             val original = extracted[row.getString(key)] ?: error("Falta archivo de origen")

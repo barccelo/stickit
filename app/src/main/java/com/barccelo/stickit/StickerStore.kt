@@ -300,6 +300,7 @@ class StickerStore(private val appContext: Context) :
             File(folder, "${base}.still").delete()
             File(folder, "${base}.whatsapp.mp4").delete()
             File(folder, "${base}.unedited.gif").delete()
+            File(folder, "${base}.unedited.webp").delete()
         }
     }
 
@@ -337,6 +338,7 @@ class StickerStore(private val appContext: Context) :
         File(folder, "${base}.still").delete()
         File(folder, "${base}.whatsapp.mp4").delete()
         File(folder, "${base}.unedited.gif").delete()
+        File(folder, "${base}.unedited.webp").delete()
     }
 
     fun stickerFile(sticker: Sticker): File = File(File(appContext.filesDir, "stickers"), sticker.fileName)

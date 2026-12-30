@@ -114,7 +114,12 @@ object StickerArtworkEditor {
                 writer.finish()
             }
             require(tmp.length() > 40)
-            if (!undo.exists()) file.copyTo(undo)
+            if (!undo.exists()) {
+                // Some video imports retain their best pixels only in the
+                // send WebP. Keep it alongside the GIF for a faithful undo.
+                StickerSendWebp.preserveForUndo(file)
+                file.copyTo(undo)
+            }
             try {
                 Files.move(tmp.toPath(), file.toPath(),
                     StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -195,7 +200,7 @@ object StickerArtworkEditor {
         } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
             Files.move(saved.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
-        StickerSendWebp.invalidate(file)
+        StickerSendWebp.restoreAfterUndo(file)
     }
 
     private fun render(input: Bitmap, settings: ArtworkEdits): IntArray {

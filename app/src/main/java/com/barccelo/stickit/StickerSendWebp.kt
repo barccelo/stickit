@@ -165,10 +165,28 @@ internal object StickerSendWebp {
     private fun revisionFile(gif: File) =
         File(gif.parentFile, "${gif.nameWithoutExtension}.send.rev")
 
+    private fun undoWebp(gif: File) =
+        File(gif.parentFile, "${gif.nameWithoutExtension}.unedited.webp")
+
+    /** A video import may have no retained source except its high-resolution
+     * send WebP. Preserve that representation before editing the GIF. */
+    fun preserveForUndo(gif: File) {
+        if (sourceWebp(gif).isFile || sourceGif(gif).isFile) return
+        val send = cached(gif)
+        val backup = undoWebp(gif)
+        if (isStickerCompatible(send) && !backup.exists()) send.copyTo(backup)
+    }
+
     /** Invalidate only derived send files after an actual artwork change. */
     fun invalidate(gif: File) {
         cached(gif).delete()
         revisionFile(gif).delete()
+    }
+
+    fun restoreAfterUndo(gif: File) {
+        invalidate(gif)
+        val backup = undoWebp(gif)
+        if (isStickerCompatible(backup)) publish(backup, cached(gif))
     }
 
     /** A compliant original WebP is always passed through byte-for-byte.
