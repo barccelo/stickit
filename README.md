@@ -248,3 +248,11 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - Los WebP originales compatibles se entregan intactos. Si necesitan ajustarse al formato de sticker, se reconstruyen **desde sus fotogramas originales en color**, no desde el GIF intermedio de 256 px y paleta limitada.
 - Para las copias de envío se intenta primero WebP sin pérdida y luego perfiles de alta calidad antes de bajar la calidad para cumplir el límite de tamaño. Los originales y las etiquetas no se modifican; las ediciones visuales siguen teniendo prioridad.
 - Las cachés antiguas de originales se regeneran bajo demanda. Las ediciones y restauraciones invalidan solo la copia de envío, no el original. WhatsApp puede volver a procesar el contenido; la comparación final requiere probarlo en el teléfono.
+
+
+## Stickit 0.6.42 — envío directo restaurado
+
+- Al tocar un sticker en el selector, WhatsApp recibe únicamente WebP con el tipo de sticker. No se intenta enviar GIF como si fuera un sticker.
+- La copia de envío usa el codificador compatible de 0.6.40 y un caché separado de las imágenes de alta fidelidad. Los originales y las etiquetas se conservan.
+- Si WhatsApp rechaza el contenido o cambia el chat, se informa del fallo sin copiar nada al portapapeles. «Copiar GIF» sigue disponible como acción explícita.
+- Pruebas JVM cubren que WhatsApp nunca cambie silenciosamente a GIF. El envío real requiere comprobarse en el teléfono.

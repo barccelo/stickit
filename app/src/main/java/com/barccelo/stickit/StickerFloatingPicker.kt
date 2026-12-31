@@ -591,7 +591,7 @@ class StickerFloatingPicker(
         try {
             // Remove a trigger before keyboard focus changes. The main STK
             // trigger has already been removed when its panel was opened.
-            val cleared = removeEmoji?.invoke() ?: true
+            removeEmoji?.invoke()
             val sentWithCurrentIme =
                 StickitKeyboardService.sendFromFloatingPicker(sticker)
             val acceptedForHandoff = !sentWithCurrentIme &&
@@ -604,12 +604,9 @@ class StickerFloatingPicker(
             hideSuggestions()
             if (sentWithCurrentIme || acceptedForHandoff) return
 
-            ClipboardBridge.copyGif(context, store.stickerFile(sticker))
-            store.markUsed(sticker)
-            Toast.makeText(context, if (cleared)
-                "GIF copiado · pégalo en WhatsApp"
-                else "GIF copiado; borra el emoji manualmente",
-                Toast.LENGTH_SHORT).show()
+            Toast.makeText(context,
+                "No se pudo enviar directamente. Abre un chat de WhatsApp y comprueba el teclado Stickit.",
+                Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(context, "No se pudo enviar: ${e.message}",
                 Toast.LENGTH_SHORT).show()

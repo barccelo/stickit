@@ -188,6 +188,7 @@ internal object StickerSendWebp {
 
     /** Invalidate only derived send files after an actual artwork change. */
     fun invalidate(gif: File) {
+        StickerDirectWebp.invalidate(gif)
         cached(gif).delete()
         revisionFile(gif).delete()
     }

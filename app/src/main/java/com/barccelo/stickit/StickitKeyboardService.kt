@@ -35,8 +35,8 @@ import java.util.Locale
  * Optional GIF/sticker keyboard. A genuine IME can call commitContent() on
  * WhatsApp's InputConnection; the floating overlay alone CANNOT do that.
  *
- * Preferred: commit the untouched .source.webp with WhatsApp's sticker MIME.
- * Fallback: commit GIF as an image; never slow/recode a source just to send it.
+ * WhatsApp receives only a native sticker WebP. Other editors receive
+ * only advertised MIME types. A rejected send never copies to the clipboard.
  * Neither route needs a sticker pack. The app reads no password or message.
  */
 class StickitKeyboardService : InputMethodService() {
@@ -45,12 +45,14 @@ class StickitKeyboardService : InputMethodService() {
 
         /** Only called on UI thread from the same app's floating picker. */
         fun sendFromFloatingPicker(sticker: Sticker): Boolean =
-            activeService?.commitSticker(sticker, true) == true
+            activeService?.sendOrPrepare(sticker) == true
     }
 
     private val store by lazy { StickerStore(applicationContext) }
     private val handoffHandler = Handler(Looper.getMainLooper())
     private var handoffScheduledToken: Long? = null
+    private var inputSession = 0L
+    private var preparingDirect = false
     private var usingTinyHandoffView = false
     private var handoffViewHeightDp: Int? = null
     private var entries: List<Sticker> = emptyList()
@@ -239,6 +241,7 @@ class StickitKeyboardService : InputMethodService() {
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        inputSession++
         activeService = this
         schedulePendingHandoff(info)
     }
@@ -291,14 +294,8 @@ class StickitKeyboardService : InputMethodService() {
             catch (_: Exception) { false }
         } == true
         if (!delivered) {
-            // A rejected rich-content field must not silently leave the user
-            // on another keyboard. Preserve the old GIF clipboard fallback.
-            try {
-                sticker?.let { ClipboardBridge.copyGif(this, store.stickerFile(it)) }
-                Toast.makeText(this,
-                    "WhatsApp rechazó el envío directo; GIF copiado",
-                    Toast.LENGTH_LONG).show()
-            } catch (_: Exception) { }
+            Toast.makeText(this, "WhatsApp no aceptó el sticker directo. No se copió nada.",
+                Toast.LENGTH_LONG).show()
         }
         handoffHandler.postDelayed({
             returnToPreviousKeyboard(claimed.returnImeId, claimed.returnSubtype)
@@ -344,6 +341,7 @@ class StickitKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        inputSession++
         handoffViewHeightDp = null
         handoffScheduledToken = null
         if (activeService === this) activeService = null
@@ -382,6 +380,40 @@ class StickitKeyboardService : InputMethodService() {
         }
     }
 
+    /**
+     * When Stickit is already the active IME, prepare new stickers off the
+     * main thread. Never send into a different field after a chat/IME change.
+     */
+    private fun sendOrPrepare(sticker: Sticker): Boolean {
+        val packageName = currentInputEditorInfo?.packageName ?: return false
+        if (packageName !in setOf("com.whatsapp", "com.whatsapp.w4b")) return false
+        val file = store.stickerFile(sticker)
+        if (StickerDirectWebp.ready(file) != null) return commitSticker(sticker, true)
+        if (preparingDirect) {
+            Toast.makeText(this, "Ya se está preparando un sticker.", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val session = inputSession
+        preparingDirect = true
+        Thread({
+            val prepared = try { StickerDirectWebp.prepare(this, file) }
+                catch (_: Exception) { null }
+            handoffHandler.post {
+                preparingDirect = false
+                val sameField = activeService === this && session == inputSession &&
+                    currentInputEditorInfo?.packageName == packageName
+                if (!sameField) {
+                    Toast.makeText(this, "Cambió el chat. Toca el sticker de nuevo.",
+                        Toast.LENGTH_LONG).show()
+                } else if (prepared == null || !commitSticker(sticker, true)) {
+                    Toast.makeText(this, "WhatsApp no aceptó el sticker directo.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "Stickit-Direct-Prepare").start()
+        return true
+    }
+
     private fun commitSticker(sticker: Sticker, floating: Boolean): Boolean {
         val connection = currentInputConnection ?: return false
         val editor = currentInputEditorInfo ?: return false
@@ -390,7 +422,7 @@ class StickitKeyboardService : InputMethodService() {
         val gif = store.stickerFile(sticker)
         // Original WhatsApp stickers use .source.webp; GIF and static image
         // imports use the losslessly retained source plus .send.webp cache.
-        val originalWebp = StickerSendWebp.ready(gif)
+        val originalWebp = StickerDirectWebp.ready(gif)
         val whatsapp = packageName == "com.whatsapp" ||
             packageName == "com.whatsapp.w4b"
         val supported = editor.contentMimeTypes.orEmpty()
@@ -398,25 +430,13 @@ class StickitKeyboardService : InputMethodService() {
         fun accepts(type: String): Boolean =
             supported.any { ClipDescription.compareMimeTypes(type, it) }
 
-        val options = mutableListOf<Pair<File, String>>()
-        // A GIF imported from the clipboard is already the exact media the
-        // user can paste in WhatsApp. Try that original before any WebP
-        // conversion; if the field rejects GIF, fall back to the sticker.
-        val directGif = StickerSendWebp.directGif(gif)
-        if (whatsapp && directGif != null) options.add(directGif to "image/gif")
-        if (originalWebp != null && originalWebp.isFile && whatsapp) {
-            // Private WhatsApp sticker MIME is the fallback for an original
-            // GIF, or the primary route for an original WebP sticker.
-            options.add(originalWebp to "image/webp.wasticker")
-        }
-        if (originalWebp != null && originalWebp.isFile &&
-            !whatsapp && accepts("image/webp")) {
-            options.add(originalWebp to "image/webp")
-        }
-        if (gif.isFile && (whatsapp || accepts("image/gif")) &&
-            directGif == null) {
-            options.add(gif to "image/gif")
-        }
+        val options = StickerDeliveryPolicy.formats(whatsapp,
+            originalWebp?.isFile == true, gif.isFile,
+            accepts(StickerDeliveryPolicy.WEBP), accepts(StickerDeliveryPolicy.GIF))
+            .mapNotNull { type ->
+                val file = if (type == StickerDeliveryPolicy.GIF) gif else originalWebp
+                file?.let { it to type }
+            }
 
         for ((file, type) in options) {
             try {

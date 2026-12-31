@@ -96,7 +96,7 @@ class WhatsAppSingleStickerDispatchActivity : Activity() {
         }
         val gif = store.stickerFile(sticker)
         if (!canSendOriginal(gif)) {
-            fallbackToGif(gif)
+            reportDirectFailure()
             finish()
             return
         }
@@ -120,27 +120,20 @@ class WhatsAppSingleStickerDispatchActivity : Activity() {
             startActivityForResult(command, SEND_REQUEST)
             store.markUsed(sticker)
         } catch (_: ActivityNotFoundException) {
-            fallbackToGif(gif)
+            reportDirectFailure()
             finish()
         } catch (_: SecurityException) {
-            fallbackToGif(gif)
+            reportDirectFailure()
             finish()
         } catch (_: Exception) {
-            fallbackToGif(gif)
+            reportDirectFailure()
             finish()
         }
     }
 
-    private fun fallbackToGif(gif: File) {
-        try {
-            ClipboardBridge.copyGif(this, gif)
-            Toast.makeText(this,
-                "WhatsApp no admitió el envío directo; GIF copiado para pegar",
-                Toast.LENGTH_LONG).show()
-        } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo enviar el sticker",
-                Toast.LENGTH_LONG).show()
-        }
+    private fun reportDirectFailure() {
+        Toast.makeText(this, "WhatsApp no aceptó el sticker directo. No se copió nada.",
+            Toast.LENGTH_LONG).show()
     }
 
     @Suppress("DEPRECATION")
