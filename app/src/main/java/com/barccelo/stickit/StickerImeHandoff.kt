@@ -3,6 +3,12 @@ package com.barccelo.stickit
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodSubtype
 
+/** Result of handling a floating-picker tap. */
+internal enum class DirectSendStart {
+    STARTED, SERVICE_UNAVAILABLE, CHAT_NOT_FOUND, KEYBOARD_DISABLED,
+    KEYBOARD_UNAVAILABLE, FILE_MISSING, HANDOFF_BUSY
+}
+
 /**
  * One-shot delivery requested by an explicit tap in the floating picker.
  *

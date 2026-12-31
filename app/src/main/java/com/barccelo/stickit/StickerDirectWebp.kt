@@ -35,6 +35,7 @@ internal object StickerDirectWebp {
     private const val MAX_STICKER_DURATION_MS = 10_000
     private const val MAX_SOURCE_BYTES = 20_000_000L
     private const val FIDELITY_REVISION = "text-edges-v1"
+    private val legacyLocks = Array(32) { Any() }
 
     private fun sourceWebp(gif: File): File =
         File(gif.parentFile, "${gif.nameWithoutExtension}.source.webp")
@@ -78,7 +79,9 @@ internal object StickerDirectWebp {
         if (!edited(gif) && isStickerCompatible(original)) return original
         val current = try { checked(gif).readText() == fingerprint(gif) }
             catch (_: Exception) { false }
-        if (!current) return null
+        // A valid existing native sticker must never be blocked merely
+        // because the optional fidelity cache has not been rebuilt yet.
+        if (!current) return legacy(gif)
         return fidelity(gif).takeIf { isStickerCompatible(it) } ?: legacy(gif)
     }
 
@@ -107,6 +110,43 @@ internal object StickerDirectWebp {
         }
     }
 
+    /**
+     * Delivery is latency-sensitive. Prepare the proven native-sticker
+     * profile first, rather than running several optional fidelity encodes
+     * while the user is waiting to send a newly added sticker.
+     */
+    fun prepareForSend(context: Context, gif: File): File? {
+        ready(gif)?.let { return it }
+        return legacyPrepared(context, gif)
+    }
+
+    // Serialize only the legacy output for this sticker. A simultaneous
+    // optional fidelity encode must not hold the send path's lock.
+    private fun legacyPrepared(context: Context, gif: File): File? {
+        val lock = legacyLocks[(gif.absolutePath.hashCode() and Int.MAX_VALUE) % legacyLocks.size]
+        return synchronized(lock) {
+            legacy(gif) ?: try { prepareLegacy(context, gif) }
+                catch (_: Exception) { null }
+        }
+    }
+
+    /** An actionable explanation for a failed background preparation.
+     * Never reads chat text or changes the source. */
+    fun failureReason(gif: File): String {
+        if (!gif.isFile) return "No se encontró el archivo del sticker"
+        val source = if (edited(gif)) gif else sourceGif(gif).takeIf { it.isFile } ?: gif
+        if (source.length() > MAX_SOURCE_BYTES) return "El GIF supera 20 MB"
+        return try {
+            val delays = GifFrameTiming.delaysCentiseconds(source.readBytes())
+            when {
+                delays.isEmpty() -> "No se pudo leer la animación"
+                GifFrameTiming.effectiveDurationMs(delays) > MAX_STICKER_DURATION_MS ->
+                    "WhatsApp admite stickers de hasta 10 segundos"
+                else -> "No se pudo crear un WebP compatible para este sticker"
+            }
+        } catch (_: Exception) { "No se pudo leer la animación" }
+    }
+
     /** Run on an import/background worker, never on the WhatsApp UI thread. */
     @Synchronized
     fun prepare(context: Context, gif: File): File? {
@@ -118,8 +158,7 @@ internal object StickerDirectWebp {
         checked(gif).delete()
         val best = try { prepareFidelity(context, gif) } catch (_: Exception) { null }
         // Keep a compatible native WebP fallback for a rejected content commit.
-        val safe = legacy(gif) ?: try { prepareLegacy(context, gif) }
-            catch (_: Exception) { null }
+        val safe = legacyPrepared(context, gif)
         val result = best ?: safe ?: return null
         try { checked(gif).writeText(fingerprint(gif)) } catch (_: Exception) { }
         return result
