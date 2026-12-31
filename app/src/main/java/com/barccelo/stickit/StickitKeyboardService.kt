@@ -184,7 +184,11 @@ class StickitKeyboardService : InputMethodService() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, index, _ ->
             filtered.getOrNull(index)?.let {
-                if (commitSticker(it, false)) reload()
+                val targetPackage = currentInputEditorInfo?.packageName
+                val whatsapp = targetPackage == "com.whatsapp" ||
+                    targetPackage == "com.whatsapp.w4b"
+                if (whatsapp) sendOrPrepare(it, false)
+                else if (commitSticker(it, false)) reload()
             }
         }
         root.addView(list, LinearLayout.LayoutParams(-1, dp(219)))
@@ -384,11 +388,15 @@ class StickitKeyboardService : InputMethodService() {
      * When Stickit is already the active IME, prepare new stickers off the
      * main thread. Never send into a different field after a chat/IME change.
      */
-    private fun sendOrPrepare(sticker: Sticker): Boolean {
+    private fun sendOrPrepare(sticker: Sticker, floating: Boolean = true): Boolean {
         val packageName = currentInputEditorInfo?.packageName ?: return false
         if (packageName !in setOf("com.whatsapp", "com.whatsapp.w4b")) return false
         val file = store.stickerFile(sticker)
-        if (StickerDirectWebp.ready(file) != null) return commitSticker(sticker, true)
+        if (StickerDirectWebp.ready(file) != null) {
+            val sent = commitSticker(sticker, floating)
+            if (sent && !floating) reload()
+            return sent
+        }
         if (preparingDirect) {
             Toast.makeText(this, "Ya se está preparando un sticker.", Toast.LENGTH_SHORT).show()
             return true
@@ -405,10 +413,10 @@ class StickitKeyboardService : InputMethodService() {
                 if (!sameField) {
                     Toast.makeText(this, "Cambió el chat. Toca el sticker de nuevo.",
                         Toast.LENGTH_LONG).show()
-                } else if (prepared == null || !commitSticker(sticker, true)) {
+                } else if (prepared == null || !commitSticker(sticker, floating)) {
                     Toast.makeText(this, "WhatsApp no aceptó el sticker directo.",
                         Toast.LENGTH_LONG).show()
-                }
+                } else if (!floating) reload()
             }
         }, "Stickit-Direct-Prepare").start()
         return true
@@ -436,7 +444,12 @@ class StickitKeyboardService : InputMethodService() {
             .mapNotNull { type ->
                 val file = if (type == StickerDeliveryPolicy.GIF) gif else originalWebp
                 file?.let { it to type }
+            }.toMutableList()
+        if (whatsapp && originalWebp != null) {
+            StickerDirectWebp.fallback(gif, originalWebp)?.let {
+                options.add(it to StickerDeliveryPolicy.WHATSAPP_STICKER)
             }
+        }
 
         for ((file, type) in options) {
             try {

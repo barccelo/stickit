@@ -256,3 +256,9 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - La copia de envío usa el codificador compatible de 0.6.40 y un caché separado de las imágenes de alta fidelidad. Los originales y las etiquetas se conservan.
 - Si WhatsApp rechaza el contenido o cambia el chat, se informa del fallo sin copiar nada al portapapeles. «Copiar GIF» sigue disponible como acción explícita.
 - Pruebas JVM cubren que WhatsApp nunca cambie silenciosamente a GIF. El envío real requiere comprobarse en el teléfono.
+
+## Stickit 0.6.43 — bordes y texto en animaciones
+
+- Las animaciones importadas se prueban primero como WebP sin pérdida, sin mezclar fotogramas con pérdida. Se comprueba el contenido real de cada fotograma WebP y el límite de tamaño de WhatsApp.
+- Si no cabe, se prueban perfiles de alta calidad con conversión de color más nítida. Se conserva el perfil compatible anterior como alternativa de envío nativo; no se usa el portapapeles.
+- Los originales no se modifican. Las copias de envío antiguas se vuelven a evaluar al usarlas. WhatsApp puede volver a comprimirlas; el resultado final se comprueba en el dispositivo.
