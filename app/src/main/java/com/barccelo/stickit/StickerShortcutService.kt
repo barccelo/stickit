@@ -212,23 +212,27 @@ class StickerShortcutService : AccessibilityService() {
         // Native WebP stickers are ready immediately. For imported GIFs
         // prepare a separate animated/static WebP first, on a worker.
         // Old library items are prepared on first use, not on the UI thread.
-        if (StickerSendWebp.ready(file) == null) {
+        if (StickerDirectWebp.ready(file) == null) {
             if (preparingSticker) return false
             preparingSticker = true
             Thread({
-                try { StickerSendWebp.prepare(this, file) }
-                catch (_: Exception) { }
+                val prepared = try { StickerDirectWebp.prepare(this, file) }
+                    catch (_: Exception) { null }
                 handoffHandler.post {
                     preparingSticker = false
+                    if (prepared == null) {
+                        reportDirectFailure("Este sticker no pudo prepararse para el envío directo")
+                        return@post
+                    }
                     val selected = Settings.Secure.getString(contentResolver,
                         Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
                     if (selected == previous && isChatWindowPresent(target)) {
                         if (!beginHandoff(sticker.id, target, previous, ourMethod.id,
                                 previousSubtype)) {
-                            copyFallbackSticker(sticker.id, "No se pudo iniciar el envío")
+                            reportDirectFailure("No se pudo iniciar el envío")
                         }
                     } else {
-                        copyFallbackSticker(sticker.id, "Cambió la conversación o el teclado")
+                        reportDirectFailure("Cambió la conversación o el teclado")
                     }
                 }
             }, "Stickit-Webp-Prepare").start()
@@ -286,8 +290,7 @@ class StickerShortcutService : AccessibilityService() {
             if (handoffSequence != request.token) return@postDelayed
             val waiting = StickerImeHandoff.cancel(request.token)
             if (waiting != null) {
-                copyFallbackSticker(waiting.stickerId,
-                    "El envío directo no respondió")
+                reportDirectFailure("El envío directo no respondió")
             }
             val selected = Settings.Secure.getString(contentResolver,
                 Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
@@ -302,21 +305,14 @@ class StickerShortcutService : AccessibilityService() {
 
     private fun failTemporarySend(request: StickerImeHandoff.Request, note: String) {
         if (StickerImeHandoff.cancel(request.token) != null) {
-            copyFallbackSticker(request.stickerId, note)
+            reportDirectFailure(note)
         }
         if (handoffSequence == request.token) handoffSequence = null
     }
 
-    private fun copyFallbackSticker(id: Long, note: String) {
-        try {
-            store.all().firstOrNull { it.id == id }?.let {
-                ClipboardBridge.copyGif(this, store.stickerFile(it))
-            }
-            Toast.makeText(this, "$note; GIF copiado como alternativa",
-                Toast.LENGTH_LONG).show()
-        } catch (_: Exception) {
-            Toast.makeText(this, note, Toast.LENGTH_LONG).show()
-        }
+    private fun reportDirectFailure(note: String) {
+        Toast.makeText(this, "$note. No se copió nada; toca el sticker de nuevo.",
+            Toast.LENGTH_LONG).show()
     }
 
     /**
