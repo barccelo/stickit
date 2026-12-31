@@ -262,3 +262,10 @@ El selector flotante es una ventana que puede tener el foco mientras el usuario 
 - Las animaciones importadas se prueban primero como WebP sin pérdida, sin mezclar fotogramas con pérdida. Se comprueba el contenido real de cada fotograma WebP y el límite de tamaño de WhatsApp.
 - Si no cabe, se prueban perfiles de alta calidad con conversión de color más nítida. Se conserva el perfil compatible anterior como alternativa de envío nativo; no se usa el portapapeles.
 - Los originales no se modifican. Las copias de envío antiguas se vuelven a evaluar al usarlas. WhatsApp puede volver a comprimirlas; el resultado final se comprueba en el dispositivo.
+
+## Stickit 0.6.44 — envío de animaciones recientes
+
+- El selector detecta el chat visible aunque el foco accesible esté en la ventana flotante y aún no se haya escrito un mensaje.
+- Un WebP nativo válido se puede enviar inmediatamente sin esperar la optimización de bordes. Si falta, se prepara primero el perfil compatible en segundo plano.
+- Las pulsaciones repetidas se agrupan; cambiar de sticker invalida la preparación anterior para no enviar un elemento equivocado. Los fallos indican si falta el chat, la accesibilidad, el teclado o el archivo.
+- Se conserva el envío nativo sin copiar al portapapeles y se restaura el teclado anterior. Las pruebas cubren pulsaciones repetidas y selección nueva durante la preparación.

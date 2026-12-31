@@ -52,7 +52,7 @@ class StickitKeyboardService : InputMethodService() {
     private val handoffHandler = Handler(Looper.getMainLooper())
     private var handoffScheduledToken: Long? = null
     private var inputSession = 0L
-    private var preparingDirect = false
+    private val directPreparation = StickerPreparationGate()
     private var usingTinyHandoffView = false
     private var handoffViewHeightDp: Int? = null
     private var entries: List<Sticker> = emptyList()
@@ -303,6 +303,7 @@ class StickitKeyboardService : InputMethodService() {
         }
         handoffHandler.postDelayed({
             returnToPreviousKeyboard(claimed.returnImeId, claimed.returnSubtype)
+            StickerShortcutService.active()?.onHandoffFinished(claimed.token)
         }, 55L)
     }
 
@@ -345,6 +346,7 @@ class StickitKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        directPreparation.cancel()
         inputSession++
         handoffViewHeightDp = null
         handoffScheduledToken = null
@@ -392,28 +394,28 @@ class StickitKeyboardService : InputMethodService() {
         val packageName = currentInputEditorInfo?.packageName ?: return false
         if (packageName !in setOf("com.whatsapp", "com.whatsapp.w4b")) return false
         val file = store.stickerFile(sticker)
+        val ticket = directPreparation.begin(sticker.id) ?: return true
         if (StickerDirectWebp.ready(file) != null) {
+            directPreparation.finish(ticket)
             val sent = commitSticker(sticker, floating)
             if (sent && !floating) reload()
             return sent
         }
-        if (preparingDirect) {
-            Toast.makeText(this, "Ya se está preparando un sticker.", Toast.LENGTH_SHORT).show()
-            return true
-        }
         val session = inputSession
-        preparingDirect = true
         Thread({
-            val prepared = try { StickerDirectWebp.prepare(this, file) }
+            val prepared = try { StickerDirectWebp.prepareForSend(this, file) }
                 catch (_: Exception) { null }
+            val reason = if (prepared == null) StickerDirectWebp.failureReason(file) else ""
             handoffHandler.post {
-                preparingDirect = false
+                if (!directPreparation.finish(ticket)) return@post
                 val sameField = activeService === this && session == inputSession &&
                     currentInputEditorInfo?.packageName == packageName
                 if (!sameField) {
                     Toast.makeText(this, "Cambió el chat. Toca el sticker de nuevo.",
                         Toast.LENGTH_LONG).show()
-                } else if (prepared == null || !commitSticker(sticker, floating)) {
+                } else if (prepared == null) {
+                    Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+                } else if (!commitSticker(sticker, floating)) {
                     Toast.makeText(this, "WhatsApp no aceptó el sticker directo.",
                         Toast.LENGTH_LONG).show()
                 } else if (!floating) reload()

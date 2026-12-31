@@ -592,21 +592,26 @@ class StickerFloatingPicker(
             // Remove a trigger before keyboard focus changes. The main STK
             // trigger has already been removed when its panel was opened.
             removeEmoji?.invoke()
-            val sentWithCurrentIme =
-                StickitKeyboardService.sendFromFloatingPicker(sticker)
-            val acceptedForHandoff = !sentWithCurrentIme &&
-                StickerShortcutService.active()?.sendFromFloatingSticker(sticker) == true
+            val sentWithCurrentIme = StickitKeyboardService.sendFromFloatingPicker(sticker)
+            val result = if (sentWithCurrentIme) DirectSendStart.STARTED else
+                StickerShortcutService.active()?.sendFromFloatingSticker(sticker)
+                    ?: DirectSendStart.SERVICE_UNAVAILABLE
 
-            // Close the popup BEFORE accessibility switches to our one-shot
-            // IME, which commits the original WebP and immediately restores
-            // the user's current Gboard/Samsung keyboard.
             hidePicker()
             hideSuggestions()
-            if (sentWithCurrentIme || acceptedForHandoff) return
-
-            Toast.makeText(context,
-                "No se pudo enviar directamente. Abre un chat de WhatsApp y comprueba el teclado Stickit.",
-                Toast.LENGTH_LONG).show()
+            val message = when (result) {
+                DirectSendStart.STARTED -> return
+                DirectSendStart.SERVICE_UNAVAILABLE ->
+                    "Accesibilidad de Stickit no está conectada. Revísala en Ajustes de Android."
+                DirectSendStart.CHAT_NOT_FOUND ->
+                    "No encontré el campo del chat de WhatsApp."
+                DirectSendStart.KEYBOARD_DISABLED ->
+                    "Habilita el teclado Stickit en Ajustes; Gboard seguirá siendo el principal."
+                DirectSendStart.KEYBOARD_UNAVAILABLE -> "Android no indicó el teclado activo."
+                DirectSendStart.FILE_MISSING -> "No se encontró el archivo del sticker."
+                DirectSendStart.HANDOFF_BUSY -> "El envío anterior sigue en curso."
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(context, "No se pudo enviar: ${e.message}",
                 Toast.LENGTH_SHORT).show()

@@ -148,21 +148,53 @@ class StickerShortcutService : AccessibilityService() {
         StickerOverlayEditor.dismissExternal()
         OverlayService.dismissOpenPicker()
         lastChatPackage = null
+        chatWindowSignature = null
+        chatWindowEpoch++
         shortcutArmed = true
     }
     private var handoffSequence: Long? = null
-    private var preparingSticker = false
+    private val preparation = StickerPreparationGate()
+    private var handoffStickerId: Long? = null
+    private var chatWindowEpoch = 0L
+    private var chatWindowSignature: String? = null
 
     /**
      * The overlay may own accessibility focus after the picker opens.
      * Remember only the package of the last allowed chat (never its text).
      */
     fun currentChatPackage(): String? {
-        val direct = rootInActiveWindow?.packageName?.toString()
-            ?.takeIf { ShortcutSettings.isAllowedApp(it) }
-        if (direct != null) return direct
+        val top = rootInActiveWindow?.packageName?.toString()
+        if (ShortcutSettings.isAllowedApp(top)) return top
+        // A picker overlay may own the active root. The WhatsApp composer can
+        // still be in an application window, even if the user has never typed.
+        val visible = try {
+            val appWindows = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            val overlayOrNoOtherApp = top == packageName || (top == null &&
+                appWindows.none { window ->
+                    (window.isActive || window.isFocused) &&
+                        window.root?.packageName?.toString()?.let { pkg ->
+                            pkg != packageName && !ShortcutSettings.isAllowedApp(pkg)
+                        } == true
+                })
+            appWindows.asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { window ->
+                    val root = window.root ?: return@mapNotNull null
+                    val pkg = root.packageName?.toString() ?: return@mapNotNull null
+                    if (!ShortcutSettings.isAllowedApp(pkg)) return@mapNotNull null
+                    val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    val composer = focus?.let { it.isEditable && !it.isPassword &&
+                        it.viewIdResourceName?.contains("search", ignoreCase = true) != true
+                    } == true || root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")
+                        .any { !it.isPassword && (it.isEditable ||
+                            it.className?.toString()?.endsWith("EditText") == true) }
+                    if (composer && (window.isActive || window.isFocused ||
+                        overlayOrNoOtherApp)) pkg else null
+                }.distinct().toList()
+        } catch (_: Exception) { emptyList<String>() }
+        if (visible.size == 1) return visible.first()
         val age = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
-        return lastChatPackage?.takeIf { age in 0..60_000L }
+        return lastChatPackage?.takeIf { age in 0..4_000L && isChatWindowPresent(it) }
     }
 
     /**
@@ -174,72 +206,94 @@ class StickerShortcutService : AccessibilityService() {
      * Stickit must be enabled ONCE as an Android input method; it does not
      * have to be the default keyboard.
      */
-    fun sendFromFloatingSticker(sticker: Sticker): Boolean {
-        if (!::store.isInitialized) return false
-        // A GIF or static-image import may not have .source.webp.
-        // The one-tap IME path must work for every retained GIF.
+    internal fun sendFromFloatingSticker(sticker: Sticker): DirectSendStart {
+        if (!::store.isInitialized) return DirectSendStart.SERVICE_UNAVAILABLE
         val file = store.stickerFile(sticker)
-        if (!file.isFile) return false
-
-        val target = currentChatPackage() ?: return false
-        val sinceChat = android.os.SystemClock.elapsedRealtime() - lastChatObservedAt
-        val currentTop = rootInActiveWindow?.packageName?.toString()
+        if (!file.isFile) return DirectSendStart.FILE_MISSING
+        val target = currentChatPackage() ?: return DirectSendStart.CHAT_NOT_FOUND
         if (!isChatWindowPresent(target) &&
-            currentTop != target && sinceChat !in 0..4_000L) return false
+            rootInActiveWindow?.packageName?.toString() != target)
+            return DirectSendStart.CHAT_NOT_FOUND
 
         val previous = Settings.Secure.getString(contentResolver,
             Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-        if (previous.isBlank()) return false
-
-        val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE)
-            as InputMethodManager
-        val ourMethod = inputManager.enabledInputMethodList.firstOrNull { candidate ->
-            candidate.packageName == packageName &&
-                candidate.serviceName == StickitKeyboardService::class.java.name
-        }
-        if (ourMethod == null) {
-            Toast.makeText(this,
-                "Habilita «Teclado Stickit» una sola vez en Ajustes; Gboard seguirá como principal",
-                Toast.LENGTH_LONG).show()
-            return false
-        }
-        if (previous == ourMethod.id) return false
-        // Capture the currently selected Gboard/Samsung subtype BEFORE changing
-        // IMEs. A plain switchInputMethod(previousId) can reset the language.
+        if (previous.isBlank()) return DirectSendStart.KEYBOARD_UNAVAILABLE
+        val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val ourMethod = inputManager.enabledInputMethodList.firstOrNull {
+            it.packageName == packageName &&
+                it.serviceName == StickitKeyboardService::class.java.name
+        } ?: return DirectSendStart.KEYBOARD_DISABLED
+        if (previous == ourMethod.id) return DirectSendStart.HANDOFF_BUSY
+        if (handoffStickerId == sticker.id) return DirectSendStart.STARTED
         @Suppress("DEPRECATION")
-        val previousSubtype = try { inputManager.currentInputMethodSubtype }
-            catch (_: Exception) { null }
-        // Native WebP stickers are ready immediately. For imported GIFs
-        // prepare a separate animated/static WebP first, on a worker.
-        // Old library items are prepared on first use, not on the UI thread.
-        if (StickerDirectWebp.ready(file) == null) {
-            if (preparingSticker) return false
-            preparingSticker = true
-            Thread({
-                val prepared = try { StickerDirectWebp.prepare(this, file) }
-                    catch (_: Exception) { null }
-                handoffHandler.post {
-                    preparingSticker = false
-                    if (prepared == null) {
-                        reportDirectFailure("Este sticker no pudo prepararse para el envío directo")
-                        return@post
-                    }
-                    val selected = Settings.Secure.getString(contentResolver,
-                        Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-                    if (selected == previous && isChatWindowPresent(target)) {
-                        if (!beginHandoff(sticker.id, target, previous, ourMethod.id,
-                                previousSubtype)) {
-                            reportDirectFailure("No se pudo iniciar el envío")
-                        }
-                    } else {
-                        reportDirectFailure("Cambió la conversación o el teclado")
-                    }
-                }
-            }, "Stickit-Webp-Prepare").start()
-            return true
+        val subtype = try { inputManager.currentInputMethodSubtype } catch (_: Exception) { null }
+        val selectedChatEpoch = chatWindowEpoch
+        val selectedAt = android.os.SystemClock.elapsedRealtime()
+        val ticket = preparation.begin(sticker.id) ?: run {
+            Toast.makeText(this, "Ya se está preparando este sticker.", Toast.LENGTH_SHORT).show()
+            return DirectSendStart.STARTED
         }
-        return beginHandoff(sticker.id, target, previous, ourMethod.id,
-            previousSubtype)
+
+        fun deliverWhenFree(attempt: Int) {
+            if (!preparation.isCurrent(ticket)) return
+            val selected = Settings.Secure.getString(contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+            if (chatWindowEpoch != selectedChatEpoch || !isChatWindowPresent(target)) {
+                preparation.finish(ticket)
+                reportDirectFailure("Cambió la ventana del chat")
+                return
+            }
+            if (android.os.SystemClock.elapsedRealtime() - selectedAt > 30_000L) {
+                preparation.finish(ticket)
+                Toast.makeText(this, "Sticker listo. Tócalo de nuevo para enviarlo.",
+                    Toast.LENGTH_LONG).show()
+                return
+            }
+            if (handoffSequence != null || selected == ourMethod.id) {
+                if (attempt < 24) {
+                    handoffHandler.postDelayed({ deliverWhenFree(attempt + 1) }, 200L)
+                } else {
+                    preparation.finish(ticket)
+                    reportDirectFailure("El envío anterior sigue en curso")
+                }
+                return
+            }
+            if (selected != previous) {
+                preparation.finish(ticket)
+                reportDirectFailure("Cambió el teclado")
+                return
+            }
+            preparation.finish(ticket)
+            if (!beginHandoff(sticker.id, target, previous, ourMethod.id, subtype))
+                reportDirectFailure("No se pudo iniciar el envío")
+        }
+
+        if (StickerDirectWebp.ready(file) != null) {
+            deliverWhenFree(0)
+        } else {
+            Toast.makeText(this, "Preparando sticker…", Toast.LENGTH_SHORT).show()
+            Thread({
+                val prepared = try { StickerDirectWebp.prepareForSend(this, file) }
+                    catch (_: Exception) { null }
+                val reason = if (prepared == null) StickerDirectWebp.failureReason(file) else ""
+                handoffHandler.post {
+                    if (!preparation.isCurrent(ticket)) return@post
+                    if (prepared == null) {
+                        preparation.finish(ticket)
+                        reportDirectFailure(reason)
+                    } else deliverWhenFree(0)
+                }
+            }, "Stickit-Direct-Prepare").start()
+        }
+        return DirectSendStart.STARTED
+    }
+
+    /** Called after the one-shot IME has restored the previous keyboard. */
+    fun onHandoffFinished(token: Long) {
+        if (handoffSequence == token) {
+            handoffSequence = null
+            handoffStickerId = null
+        }
     }
 
     /** Maintain the current keyboard height so WhatsApp does not jump. */
@@ -263,6 +317,7 @@ class StickerShortcutService : AccessibilityService() {
             id, target, previous, keyboardHeightDp(), previousSubtype)
             ?: return false
         handoffSequence = request.token
+        handoffStickerId = id
 
         // The picker closes synchronously after this returns. Wait until the
         // chat has recovered focus before switching input method.
@@ -299,6 +354,7 @@ class StickerShortcutService : AccessibilityService() {
                 catch (_: Exception) {}
             }
             handoffSequence = null
+            handoffStickerId = null
         }, 4_300L)
         return true
     }
@@ -307,7 +363,10 @@ class StickerShortcutService : AccessibilityService() {
         if (StickerImeHandoff.cancel(request.token) != null) {
             reportDirectFailure(note)
         }
-        if (handoffSequence == request.token) handoffSequence = null
+        if (handoffSequence == request.token) {
+            handoffSequence = null
+            handoffStickerId = null
+        }
     }
 
     private fun reportDirectFailure(note: String) {
@@ -484,6 +543,20 @@ class StickerShortcutService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             val target = event.packageName?.toString().orEmpty()
             val clazz = event.className?.toString().orEmpty()
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                ShortcutSettings.isAllowedApp(target) &&
+                (clazz.contains("Conversation", ignoreCase = true) ||
+                    clazz.contains("Chat", ignoreCase = true))) {
+                val signature = "$target:${event.windowId}:$clazz"
+                if (signature != chatWindowSignature) {
+                    chatWindowSignature = signature
+                    chatWindowEpoch++
+                }
+            }
+            if (ShortcutSettings.isAllowedApp(target)) {
+                lastChatPackage = target
+                lastChatObservedAt = android.os.SystemClock.elapsedRealtime()
+            }
             // Home/Recents can be hosted by One UI Home or the launcher.
             // Only treat SystemUI as overview if its class explicitly says
             // Recents/Overview; generic SystemUI keyboard/notification events
@@ -619,6 +692,7 @@ class StickerShortcutService : AccessibilityService() {
     override fun onDestroy() {
         navigationHandler.removeCallbacks(navigationWatchdog)
         stopSuggestionWatch()
+        preparation.cancel()
         handoffSequence?.let { StickerImeHandoff.cancel(it) }
         handoffHandler.removeCallbacksAndMessages(null)
         if (::picker.isInitialized) picker.dismiss()
