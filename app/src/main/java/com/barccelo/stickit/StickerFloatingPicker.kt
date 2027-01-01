@@ -48,6 +48,9 @@ class StickerFloatingPicker(
     private var suggestions: View? = null
     private var suggestionSignature = ""
     private var suggestionParams: WindowManager.LayoutParams? = null
+    var suggestionGeneration: Long = 0
+        private set
+    private var suggestionTouchActive = false
     private var backDispatcher: android.window.OnBackInvokedDispatcher? = null
     private var backCallback: android.window.OnBackInvokedCallback? = null
     private var sortPopupOpen = false
@@ -693,53 +696,59 @@ class StickerFloatingPicker(
             private var startY = 0f
 
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    hideSuggestions()
-                    return true
-                }
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = event.x
-                        startY = event.y
-                        pageDragging = false
-                        pageTouch = isPageArea?.invoke(startX, startY) == true
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) suggestionTouchActive = true
+                try {
+                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                        hideSuggestions()
+                        return true
                     }
-                    MotionEvent.ACTION_MOVE -> if (pageTouch) {
-                        val dx = event.x - startX
-                        val dy = event.y - startY
-                        if (!pageDragging && abs(dy) >= dp(14) && abs(dy) > abs(dx)) {
-                            pageDragging = true
-                            // Cancel the target's pressed/click state before
-                            // consuming the remaining swipe events.
-                            val cancel = MotionEvent.obtain(event)
-                            cancel.action = MotionEvent.ACTION_CANCEL
-                            super.dispatchTouchEvent(cancel)
-                            cancel.recycle()
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            startX = event.x
+                            startY = event.y
+                            pageDragging = false
+                            pageTouch = isPageArea?.invoke(startX, startY) == true
                         }
-                        if (pageDragging) return true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (pageDragging) {
-                            val dy = startY - event.y
-                            if (abs(dy) >= dp(14)) {
-                                onPageSwipe?.invoke(if (dy > 0) 1 else -1)
+                        MotionEvent.ACTION_MOVE -> if (pageTouch) {
+                            val dx = event.x - startX
+                            val dy = event.y - startY
+                            if (!pageDragging && abs(dy) >= dp(14) && abs(dy) > abs(dx)) {
+                                pageDragging = true
+                                // Cancel the target's pressed/click state before
+                                // consuming the remaining swipe events.
+                                val cancel = MotionEvent.obtain(event)
+                                cancel.action = MotionEvent.ACTION_CANCEL
+                                super.dispatchTouchEvent(cancel)
+                                cancel.recycle()
                             }
-                            pageDragging = false
-                            pageTouch = false
-                            return true
+                            if (pageDragging) return true
                         }
-                        pageTouch = false
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        if (pageDragging) {
-                            pageDragging = false
+                        MotionEvent.ACTION_UP -> {
+                            if (pageDragging) {
+                                val dy = startY - event.y
+                                if (abs(dy) >= dp(14)) {
+                                    onPageSwipe?.invoke(if (dy > 0) 1 else -1)
+                                }
+                                pageDragging = false
+                                pageTouch = false
+                                return true
+                            }
                             pageTouch = false
-                            return true
                         }
-                        pageTouch = false
+                        MotionEvent.ACTION_CANCEL -> {
+                            if (pageDragging) {
+                                pageDragging = false
+                                pageTouch = false
+                                return true
+                            }
+                            pageTouch = false
+                        }
                     }
+                    return super.dispatchTouchEvent(event)
+                } finally {
+                    if (event.actionMasked == MotionEvent.ACTION_UP ||
+                        event.actionMasked == MotionEvent.ACTION_CANCEL) suggestionTouchActive = false
                 }
-                return super.dispatchTouchEvent(event)
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
@@ -758,6 +767,7 @@ class StickerFloatingPicker(
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
+            setTitle(SuggestionLayerPolicy.STICKIT_TITLE)
             gravity = Gravity.BOTTOM or Gravity.START
             x = 0 // Align both compact and full strips with the chat's left edge.
             y = dp(ShortcutSettings.suggestY(context))
@@ -1004,8 +1014,32 @@ class StickerFloatingPicker(
             suggestions = bar
             suggestionParams = params
             suggestionSignature = latest
+            suggestionGeneration++
         } catch (_: Exception) {
             suggestionSignature = ""
+        }
+    }
+
+    /**
+     * Android orders accessibility overlays by window, not by View elevation.
+     * Reattach only our existing suggestion bar, preserving its contents and
+     * keyboard focus. Never interrupt a touch or recreate the sticker picker.
+     */
+    fun raiseSuggestionsAboveExpanda(): Boolean {
+        val bar = suggestions ?: return false
+        val params = suggestionParams ?: return false
+        if (suggestionTouchActive || !bar.isAttachedToWindow) return false
+        return try {
+            windows.removeViewImmediate(bar)
+            windows.addView(bar, params)
+            true
+        } catch (_: Exception) {
+            if (!bar.isAttachedToWindow) {
+                suggestions = null
+                suggestionParams = null
+                suggestionSignature = ""
+            }
+            false
         }
     }
 
@@ -1014,6 +1048,7 @@ class StickerFloatingPicker(
         suggestions = null
         suggestionParams = null
         suggestionSignature = ""
+        suggestionTouchActive = false
     }
 
     fun dismiss() {

@@ -93,6 +93,8 @@ class StickerShortcutService : AccessibilityService() {
     } catch (_: Exception) { false }
 
     private fun stopSuggestionWatch() {
+        navigationHandler.removeCallbacks(suggestionLayerCheck)
+        lastLayerAttempt = null
         navigationHandler.removeCallbacks(suggestionWatchdog)
         suggestionSawIme = false
         suggestionImeGoneSince = 0L
@@ -125,7 +127,52 @@ class StickerShortcutService : AccessibilityService() {
         }
     }
 
+    // Window changes, not a polling loop, drive this check. Expanda and
+    // Stickit both use accessibility overlays; elevation cannot order them.
+    private var lastLayerAttempt: Pair<Long, Int>? = null
+    private var layerRetries = 0
+    private val suggestionLayerCheck = object : Runnable {
+        override fun run() {
+            if (!::picker.isInitialized || !picker.hasSuggestions) return
+            val current = runCatching {
+                windows.mapNotNull { window ->
+                    try {
+                        if (window.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return@mapNotNull null
+                        val title = window.title?.toString().orEmpty()
+                        if (title != SuggestionLayerPolicy.STICKIT_TITLE &&
+                            title != SuggestionLayerPolicy.EXPANDA_TITLE) return@mapNotNull null
+                        val rect = Rect()
+                        window.getBoundsInScreen(rect)
+                        SuggestionLayerPolicy.Layer(window.id, title, window.layer,
+                            SuggestionLayerPolicy.Bounds(rect.left, rect.top, rect.right, rect.bottom))
+                    } finally {
+                        @Suppress("DEPRECATION")
+                        window.recycle()
+                    }
+                }
+            }.getOrDefault(emptyList())
+            val own = current.firstOrNull { it.title == SuggestionLayerPolicy.STICKIT_TITLE }
+            val above = SuggestionLayerPolicy.expandaAbove(own, current) ?: return
+            val attempt = picker.suggestionGeneration to above.id
+            if (lastLayerAttempt == attempt) return
+            if (picker.raiseSuggestionsAboveExpanda()) {
+                lastLayerAttempt = attempt
+                layerRetries = 0
+            } else if (layerRetries++ < 2) {
+                // A touch may be in progress. Do not interrupt it.
+                navigationHandler.postDelayed(this, 120L)
+            }
+        }
+    }
+    private fun scheduleSuggestionLayerCheck() {
+        if (!::picker.isInitialized || !picker.hasSuggestions) return
+        navigationHandler.removeCallbacks(suggestionLayerCheck)
+        layerRetries = 0
+        navigationHandler.postDelayed(suggestionLayerCheck, 50L)
+    }
+
     private fun watchSuggestions() {
+        scheduleSuggestionLayerCheck()
         navigationHandler.removeCallbacks(suggestionWatchdog)
         suggestionSawIme = imeWindowVisible()
         suggestionImeGoneSince = 0L
@@ -524,6 +571,9 @@ class StickerShortcutService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !::picker.isInitialized) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && picker.hasSuggestions) {
+            scheduleSuggestionLayerCheck()
+        }
         // Some Samsung builds do not deliver ACTION_OUTSIDE to accessibility
         // overlays. Treat a genuine click in WhatsApp as a fallback outside
         // tap without inspecting the clicked view's text or touching the IME.
@@ -683,6 +733,7 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        navigationHandler.removeCallbacks(suggestionLayerCheck)
         navigationHandler.removeCallbacks(navigationWatchdog)
         stopSuggestionWatch()
         if (::picker.isInitialized) picker.dismiss()
@@ -690,6 +741,7 @@ class StickerShortcutService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        navigationHandler.removeCallbacks(suggestionLayerCheck)
         navigationHandler.removeCallbacks(navigationWatchdog)
         stopSuggestionWatch()
         preparation.cancel()
